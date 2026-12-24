@@ -30,11 +30,12 @@ pub struct GlobalFlag {
     help: str
 }
 
-pub const GLOBAL_FLAGS: [GlobalFlag; 12] = [
+pub const GLOBAL_FLAGS: [GlobalFlag; 13] = [
     // compat: expires: 2027-01-23 (#3969) remove once CI/seed use --slot and BLOOD_CACHE_DIR
     GlobalFlag { flag: "--db=", help: "--db DIR" },
     GlobalFlag { flag: "--slot=", help: "--slot NAME" },
     GlobalFlag { flag: "--store-branch=", help: "--store-branch NAME" },
+    GlobalFlag { flag: "--grade=", help: "--grade 5W|10W-30|90W" },
     GlobalFlag { flag: "--json", help: "--json" },
     GlobalFlag { flag: "--color=", help: "--color WHEN" },
     GlobalFlag { flag: "--no-color", help: "--no-color" },
@@ -189,6 +190,7 @@ pub struct CliInvocation {
     pub db_from_flag: bool = false
     pub slot: Option<str> = .None
     branch_explicit: bool = false
+    grade: Option<blood.drive_core.OilGrade> = .None
     cmd: Command
     /// The verb word and the words after the program name, for the call record.
     verb: str = ""
@@ -1174,7 +1176,7 @@ pub fn cli_usage() -> str {
     let out = HELP_USAGE
     for ev in EVERYDAY_VERBS { out.push("  ${help_column(ev.verb, 11)}${ev.blurb}\n") }
     out.push("\n")
-    out.push("flags: --db DIR · --store-branch NAME · --json · --color WHEN · --no-color · --frozen · --self-profile · -V\n")
+    out.push("flags: --grade 5W|10W-30|90W · --db DIR · --store-branch NAME · --json · --color WHEN · --no-color · --frozen · --self-profile · -V\n")
     out.push("more:  oil <verb> -h · oil --help-all ($HELP_MORE_VERBS)\n")
     out.push("New to Oil? Run `oil guide` (language/CLI), `oil guide std` (stdlib cheat sheet), or `oil guide list` (all topics).\n")
     out
@@ -1708,6 +1710,7 @@ pub fn parse_args(args: Vec<str>, default_db: str, default_format: blood.diag.Re
     let slot: Option<str> = .None
     let branch = DRIVE_DEFAULT_BRANCH
     let branch_explicit = false
+    let grade: Option<blood.drive_core.OilGrade> = .None
     let frozen = false
     let saw_json_flag = false
     let format = default_format
@@ -1725,6 +1728,8 @@ pub fn parse_args(args: Vec<str>, default_db: str, default_format: blood.diag.Re
         else if tok.starts_with("--slot=") { slot = .Some(parse_slot_value(DRIVE_CLI_NAME, tok[7..tok.len()].clone())?); continue }
         else if tok == "--store-branch" { branch = cursor_take_value(mut cur, tok)?; branch_explicit = true; continue }
         else if tok.starts_with("--store-branch=") { branch = tok[15u64..tok.len].clone(); branch_explicit = true; continue }
+        else if tok == "--grade" { grade = .Some(parse_oil_grade_value(DRIVE_CLI_NAME, cursor_take_value(mut cur, tok)?)?); continue }
+        else if tok.starts_with("--grade=") { grade = .Some(parse_oil_grade_value(DRIVE_CLI_NAME, tok[8u64..tok.len].clone())?); continue }
         else if tok == "--frozen" { frozen = true; continue }
         else if tok == "--json" { format = blood.diag.RenderFormat.Json; saw_json_flag = true; continue }
         else if tok == "--no-color" { color = std.sys.ColorMode.Never; continue }
@@ -1779,6 +1784,7 @@ pub fn parse_args(args: Vec<str>, default_db: str, default_format: blood.diag.Re
         if want_help { fail .HelpRequested }
         fail .VersionRequested
     }
+    if verb_word == "refine" { verb_word = "build" }
     let spec = verb_spec(verb_word) ?? fail CliError.UnknownCommand { verb: verb_word.clone() }
     let specs = verb_flags(spec)
     let split = split_flags(mut cur, specs, verb_word.clone())?
@@ -1821,6 +1827,7 @@ pub fn parse_args(args: Vec<str>, default_db: str, default_format: blood.diag.Re
     // `--store-branch` sets the store branch for every verb that uses one; `pkg` rejects it
     // (`accepts_store_branch: false`) while `pkg add` keeps its own post-verb `--branch`.
     if split.values.lookup("--store-branch") is Option.Some(b) { branch = b; branch_explicit = true }
+    if split.values.lookup("--grade") is Option.Some(g) { grade = .Some(parse_oil_grade_value(verb_word, g)?) }
     let cmd = parse_verb_operands(spec.kind, verb_word, split)?
     if !spec.supports_json && format is blood.diag.RenderFormat.Json {
         let jflag: str = if saw_json_flag { "--json" } else { "--format" }
@@ -1867,7 +1874,12 @@ pub fn parse_args(args: Vec<str>, default_db: str, default_format: blood.diag.Re
     if frozen && cmd is Command.Lint { fix: Option.Some(Apply.Commit), .. } {
         fail CliError.BadOperand { verb: "lint", arg: "--frozen", want: "--frozen cannot be used with `lint --fix` without --dry-run", refusal: true }
     }
-    CliInvocation { db, branch, format, color, profile, errors, frozen, db_explicit, db_from_flag: db_explicit, slot, branch_explicit, cmd, verb: verb_word.clone(), argv: args.clone() }
+    CliInvocation { db, branch, format, color, profile, errors, frozen, db_explicit, db_from_flag: db_explicit, slot, branch_explicit, grade, cmd, verb: verb_word.clone(), argv: args.clone() }
+}
+
+priv fn parse_oil_grade_value(verb: str, word: str) -> blood.drive_core.OilGrade fails { CliError } {
+    if blood.drive_core.oil_grade_parse(word) is .Some(g) { return g }
+    fail CliError.BadOperand { verb: verb.clone(), arg: word.clone(), want: "5W, 10W-30 or 90W for --grade" }
 }
 
 /// `--format=tty|compact|json`'s word, or the one refusal that names all three.

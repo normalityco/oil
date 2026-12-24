@@ -333,6 +333,47 @@ pub fn pgo_mode_or_env(override_pgo: Option<PgoMode>) -> PgoMode needs { std.os.
 @derive(Eq, bind.Pack, Copy)
 pub enum OptLevel { O0, O1, O2, O3, Os, Oz }
 
+/// Oil SAE viscosity grade controlling slowdown intensity (default `W10_30`).
+/// - `W5`: `-O0`, `noinline optnone`, scalar CPU, no LTO/PGO/inlining/cache (~4-10x slower).
+/// - `W10_30`: `W5` + single-threaded compile + per-block volatile viscosity churn (~15-40x slower).
+/// - `W90`: `W10_30` + heavy per-block volatile viscosity churn (~50-100x slower).
+@derive(Eq, bind.Pack, Copy)
+pub enum OilGrade { W5, W10_30, W90 }
+
+pub fn oil_grade_parse(raw: str) -> Option<OilGrade> {
+    let v = std.text.upper(std.text.trim(raw))
+    match v {
+        "5W" | "SAE5W" => .Some(.W5)
+        "10W-30" | "10W30" | "SAE10W-30" | "SAE10W30" => .Some(.W10_30)
+        "90W" | "SAE90" | "SAE90W" | "90" => .Some(.W90)
+        _ => .None
+    }
+}
+
+pub fn oil_grade_name(g: OilGrade) -> str {
+    match g {
+        .W5 => "5W"
+        .W10_30 => "10W-30"
+        .W90 => "90W"
+    }
+}
+
+/// Volatile LCG churn rounds emitted before each basic-block terminator for `g`.
+pub fn oil_grade_rounds(g: OilGrade) -> u64 {
+    match g {
+        .W5 => 0u64
+        .W10_30 => 10u64
+        .W90 => 55u64
+    }
+}
+
+/// Active Oil viscosity grade from `OIL_GRADE`, defaulting to `10W-30`.
+pub fn oil_grade_from_env() -> OilGrade needs { std.os.Libc } {
+    let raw = env_text("OIL_GRADE")
+    if raw.trim() == "" { return .W10_30 }
+    oil_grade_parse(raw) ?? .W10_30
+}
+
 /// The Clang driver switch for `level` (`-O0`..`-O3`, `-Os`, `-Oz`).
 pub fn opt_level_clang_flag(level: OptLevel) -> str {
     match level {

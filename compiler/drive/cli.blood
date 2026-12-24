@@ -732,9 +732,10 @@ priv fn render_version(identity: Option<blood.emit.BinaryIdentity>, fmt: blood.d
     if fmt is .Json {
         return blood.diag.Rendered.json(VersionJson { ok: true, version: blood.BLOOD_VERSION, compiler: compiler_hex, store_vintage: blood.Hash.hex(vintage) }, 0)
     }
-    let detail = if compiler_short.len() > 0 { "$compiler_short, $vintage_short" } else { vintage_short }
+    let grade_tag = "SAE ${blood.drive_core.oil_grade_name(blood.drive_core.oil_grade_from_env())}"
+    let detail = if compiler_short.len() > 0 { "$grade_tag, $compiler_short, $vintage_short" } else { "$grade_tag, $vintage_short" }
     let doc: Option<blood.diag.HumanDoc> = if fmt is .Tty {
-        .Some(.Version { version: blood.BLOOD_VERSION, compiler: compiler_short, store: store_short, host: blood.drive_core.host_target_triple() })
+        .Some(.Version { version: "${blood.BLOOD_VERSION} ($grade_tag)", compiler: compiler_short, store: store_short, host: blood.drive_core.host_target_triple() })
     } else { .None }
     blood.diag.Rendered { text: "$DRIVE_CLI_NAME ${blood.BLOOD_VERSION} ($detail)\n", code: 0, doc }
 }
@@ -844,6 +845,7 @@ priv fn drive_route_with_db_origin(mut disk: blood.drive_core.Disk, args: Vec<st
         }
     }
     if default_db_explicit { inv.db_explicit = true }
+    if inv.grade is .Some(g) { blood.drive_core.host_setenv("OIL_GRADE", blood.drive_core.oil_grade_name(g)) }
     if inv.db_explicit && inv.slot is .Some {
         let rendered = cli_slot_db_conflict_refusal(inv.format)
         return DriveOutput {
