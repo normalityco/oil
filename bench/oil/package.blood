@@ -1,0 +1,4 @@
+Package {
+    name: "oil_bench"
+    entry: "oil_bench.main"
+}

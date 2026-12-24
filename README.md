@@ -48,7 +48,23 @@ Or use the `refine` alias (`oil refine --grade 90W ...`) or set `OIL_GRADE=90W`.
 
 ## Benchmarks
 
-*(Measured numbers vs Blood `0.0.22 --release` coming in the next commit.)*
+Measured on Linux x86-64 (`bench/oil/main.blood`, Blood `0.0.22 --release` vs Oil `0.0.22`, Clang 21.1.8, identical checksums on all runs, zero `sleep()` calls):
+
+| Compiler / Grade | `fib(34)` | `primes(150k)` | `loop(50M)` | Total | Slowdown vs Blood | Binary Size |
+|---|---:|---:|---:|---:|---:|---:|
+| **Blood `0.0.22 --release`** | 24 ms | 8 ms | 7 ms | **40 ms** | 1.0× | 107 KB |
+| **Oil `--grade 5W`** | 128 ms (5.3×) | 48 ms (6.0×) | 291 ms (41.6×) | **468 ms** | **11.7×** | 289 KB (2.7×) |
+| **Oil `--grade 10W-30`** *(default)* | 283 ms (11.8×) | 113 ms (14.1×) | 678 ms (96.9×) | **1,076 ms** | **26.9×** | 289 KB (2.7×) |
+| **Oil `--grade 90W`** | 874 ms (36.4×) | 334 ms (41.8×) | 1,840 ms (262.9×) | **3,050 ms** | **76.3×** | 289 KB (2.7×) |
+
+Reproduce:
+
+```sh
+blood build --release oil_bench.main -o /tmp/bench-blood
+./oil build --grade 5W oil_bench.main -o /tmp/bench-oil-5w
+./oil refine --grade 10W-30 oil_bench.main -o /tmp/bench-oil-10w30
+./oil build --grade 90W oil_bench.main -o /tmp/bench-oil-90w
+```
 
 ## License
 
