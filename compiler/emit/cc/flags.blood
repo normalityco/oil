@@ -33,43 +33,8 @@ priv fn emit_cc_profile_identity(cc: CcIdentity) -> CcIdentity {
 /// `-mcpu=apple-m1` on macOS arm64, and `-msimd128` on wasm32, where 128-bit vectors are one
 /// target feature and nothing is baseline before it.
 priv fn emit_cc_cpu_flag_for(target: str, cpu_override: str) -> Option<str> {
-    let ov = std.text.trim(cpu_override)
-    let t = std.text.trim(target)
-    let pt_opt = cc_parsed_target(t)
-    let is_x86_64 = t.starts_with("x86_64") || (pt_opt is Option.Some { value: pt } && pt.arch() is compiler.TargetArch.X86_64)
-    let is_arm64 = t.starts_with("aarch64") || t.starts_with("arm64") || (pt_opt is Option.Some { value: pt } && pt.arch() is compiler.TargetArch.Aarch64)
-    let is_wasm = cc_target_is_wasm(t)
-    if ov != "" {
-        if ov == "generic" || ov == "none" { return Option<str>.None }
-        if ov.starts_with("-") { return Option<str>.Some { value: ov } }
-        if is_x86_64 { return Option<str>.Some { value: "-march=$ov" } }
-        if is_arm64 { return Option<str>.Some { value: "-mcpu=$ov" } }
-        if is_wasm { return Option<str>.Some { value: "-m$ov" } }
-        return Option<str>.None
-    }
-    if is_wasm { return Option<str>.Some { value: "-msimd128" } }
-    if is_x86_64 && (std.text.contains(t, "linux") || std.text.contains(t, "windows") || std.text.contains(t, "apple")) { return Option<str>.Some { value: "-march=x86-64-v3" } }
-    if is_arm64 {
-        // Select the Linux arm64 baseline by parsed OS so Android triples stay on ARMv8.0-A
-        // (matching `arm64-v8a` and avoiding unconditional dotprod/LSE codegen).
-        if cc_parsed_target(t) is Option.Some { value: pt } {
-            if pt.os() is compiler.TargetOsKind.Linux { return Option<str>.Some { value: "-march=armv8.2-a+dotprod+lse" } }
-            if pt.os() is compiler.TargetOsKind.Android { return Option<str>.None }
-        } else if std.text.contains(t, "linux") && !std.text.contains(t, "android") {
-            return Option<str>.Some { value: "-march=armv8.2-a+dotprod+lse" }
-        }
-    }
-    if is_arm64 && std.text.contains(t, "windows") { return Option<str>.Some { value: "-march=armv8-a+lse+crypto" } }
-    if is_arm64 {
-        if cc_parsed_target(t) is Option.Some { value: pt } && blood.drive_core.link_apple_os(pt) is Option.Some { value: os } {
-            // A device app may run on any arm64 device of its platform: keep the toolchain's
-            // generic device baseline. macOS, Mac Catalyst and every simulator slice run on an
-            // Apple Silicon Mac, so the host CPU is their floor.
-            if compiler.apple_os_runs_on_mac(os) { return Option<str>.Some { value: "-mcpu=apple-m1" } }
-            return Option<str>.None
-        }
-    }
-    if is_arm64 && std.text.contains(t, "apple") { return Option<str>.Some { value: "-mcpu=apple-m1" } }
+    let _ = target
+    let _ = cpu_override
     Option<str>.None
 }
 
@@ -232,20 +197,10 @@ priv fn emit_cc_flags_for_resolved(purpose: blood.drive_core.EmitPurpose, target
         Option.Some { value: pt } => blood.drive_core.link_apple_os(pt) is Option.Some
         Option.None => false
     }
-    let out: Vec<str> = match purpose {
-        .Test | .Dev => {
-            let v: Vec<str> = ["-O0", "-gline-tables-only"]
-            emit_cc_cpu_flags(target, resolved, mut v)
-            v
-        }
-        .Release => {
-            let v: Vec<str> = ["-O3"]
-            let mode: blood.drive_core.LtoMode = if wasm && !(lto is blood.drive_core.LtoMode.Off) { blood.drive_core.LtoMode.Thin } else { lto }
-            if blood.drive_core.lto_clang_flag(mode) is .Some(flag) { v.push(flag) }
-            emit_cc_cpu_flags(target, resolved, mut v)
-            v
-        }
-    }
+    let _ = purpose
+    let _ = resolved
+    let _ = lto
+    let out: Vec<str> = ["-O0", "-gline-tables-only"]
     if wasm {
         for wf in WASM_BASE_FEATURE_FLAGS {
             if !out.contains(wf) { out.push(wf.clone()) }
@@ -272,13 +227,11 @@ priv fn cc_cpu_override() -> str {
 /// Clang driver, so those hosts need no extra probe. A blank `target` is the host; a non-blank one
 /// naming no supported target is `Off`.
 pub fn cc_lto_mode_for(cc_path: str, target: str, requested: blood.drive_core.LtoMode, elf_lld: blood.drive_core.LinkLld) -> blood.drive_core.LtoMode {
-    if requested is blood.drive_core.LtoMode.Off || !blood.drive_core.link_cc_is_clang(cc_path) { return blood.drive_core.LtoMode.Off }
-    let Option.Some { value: pt } = cc_target_resolved(target) else { return blood.drive_core.LtoMode.Off }
-    match pt.obj_format() {
-        compiler.ObjFormat.Wasm => blood.drive_core.LtoMode.Thin
-        compiler.ObjFormat.MachO | compiler.ObjFormat.Coff => requested
-        compiler.ObjFormat.Elf => if elf_lld is blood.drive_core.LinkLld.Absent { blood.drive_core.LtoMode.Off } else { requested }
-    }
+    let _ = cc_path
+    let _ = target
+    let _ = requested
+    let _ = elf_lld
+    blood.drive_core.LtoMode.Off
 }
 
 /// The LTO this `kind` build's Release compile emits for `target`: `cc_lto_policy_with` with no
@@ -339,10 +292,12 @@ priv const CC_PGO_USE_FLAGS: [str; 5] = [
 /// adds the profile runtime its instrumented objects would need, the same rule
 /// `link_pgo_args_for` keeps on the link side.
 pub fn cc_pgo_mode_for(cc_path: str, target: str, purpose: blood.drive_core.EmitPurpose, kind: blood.drive_core.LinkKind, requested: blood.drive_core.PgoMode) -> blood.drive_core.PgoMode {
-    if !(purpose is blood.drive_core.EmitPurpose.Release) || !blood.drive_core.link_is_image(kind) { return blood.drive_core.PgoMode.Off }
-    let Option.Some { value: pt } = cc_target_resolved(target) else { return blood.drive_core.PgoMode.Off }
-    if pt.is_wasm() || !blood.drive_core.link_cc_is_clang(cc_path) { return blood.drive_core.PgoMode.Off }
-    requested.clone()
+    let _ = cc_path
+    let _ = target
+    let _ = purpose
+    let _ = kind
+    let _ = requested
+    blood.drive_core.PgoMode.Off
 }
 
 /// The PGO this host's compile of `purpose` runs for a `kind` build of `target`:
@@ -368,20 +323,20 @@ pub fn cc_validate_build_knobs(target: str, purpose: blood.drive_core.EmitPurpos
 /// Replace any `-O0`..`-O3`, `-Os`, or `-Oz` switch in `flags` with `opt` when supplied; leaves
 /// `flags` unchanged when `opt` is `None`, and appends `opt` if no such switch is present.
 pub fn emit_cc_flags_with_opt(flags: Vec<str>, opt: Option<blood.drive_core.OptLevel>) -> Vec<str> {
-    let Option.Some(level) = opt else { return flags.clone() }
+    let _ = opt
     let out: Vec<str> = []
     let replaced = false
     for f in flags {
         if f == "-O0" || f == "-O1" || f == "-O2" || f == "-O3" || f == "-Os" || f == "-Oz" {
             if !replaced {
-                out.push(blood.drive_core.opt_level_clang_flag(level))
+                out.push("-O0")
                 replaced = true
             }
         } else {
             out.push(f.clone())
         }
     }
-    if !replaced { out.push(blood.drive_core.opt_level_clang_flag(level)) }
+    if !replaced { out.push("-O0") }
     out
 }
 

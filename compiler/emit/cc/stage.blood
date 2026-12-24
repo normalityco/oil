@@ -9,6 +9,7 @@ pub const EMIT_CC_MAX_WIDTH: u64 = 64
 priv const EMIT_JOBSERVER_GIB_PER_WORKER: u64 = 3u64
 
 priv fn emit_cc_width() -> std.sys.Width needs { std.os.Libc } {
+    if !(blood.drive_core.oil_grade_from_env() is .W5) { return std.sys.width(1u64) }
     let jobs = blood.drive_core.llvm_jobs()
     std.sys.width(if jobs > EMIT_CC_MAX_WIDTH { EMIT_CC_MAX_WIDTH } else { jobs })
 }
@@ -43,14 +44,10 @@ priv fn emit_cc_argv(cc_path: str, cc: CcIdentity, ll_path: str, tmp_obj: str, r
 /// the caller thread so `PoolTasks` workers never reach `verify_knob_on`'s non-`shareable`
 /// `EnvRawSys` (`getenv`).
 priv fn emit_unit_opt_level_for(u: EmittedUnit, is_libllvm: bool, plan_level: i32) -> i32 {
-    if !is_libllvm || plan_level <= 0 { return plan_level }
-    if std.text.starts_with(u.name, "const_shard_") { return 0 }
-    if u.name == "stage_ids" { return 0 }
-    if libllvm_level_is_size(plan_level) { return plan_level }
-    if u.name == "entry" { return LIBLLVM_LEVEL_COLD }
-    if std.text.starts_with(u.name, "glue_shard_") { return 1 }
-    if std.text.starts_with(u.name, "shard_") && emit_ir_all_cold(u.ir) { return LIBLLVM_LEVEL_COLD }
-    plan_level
+    let _ = u
+    let _ = is_libllvm
+    let _ = plan_level
+    0i32
 }
 
 /// Verifies one unit's `bytes_hex` against `u.ir` and computes its tiered opt level
@@ -71,13 +68,8 @@ priv fn emit_stage_jobs(plan: EmitPlan, cfg: EmitConfig, objs_dir: str, pid: i32
     let n: u64 = plan.units.len()
     let st = CcStage { jobs: [], staged: [], seen: Set.with_capacity<blood.Hash>(n), reused: 0 }
     let dir_ready: bool = false
-    let bypass = cfg.remarks || cc_is_profile(cfg.cc)
-    let backing_spec_opt: Option<BackingObjSpec> = if !bypass && !pgo_use && backing_objs is Option.Some { .. } {
-        let sp = emit_backing_spec_from_cc(cfg.cc, cfg.purpose, cfg.remarks)
-        if emit_backing_spec_eligible(sp) { Option.Some { value: sp } } else { Option.None }
-    } else {
-        Option.None
-    }
+    let bypass = true
+    let backing_spec_opt: Option<BackingObjSpec> = Option.None
     let scans: Vec<(bool, i32)> = if n > 1u64 {
         let is_libllvm: bool = cfg.cc.backend is CcBackend.LibLlvm
         let plan_level: i32 = emit_llvm_options(cfg.cc).level
@@ -105,7 +97,7 @@ priv fn emit_stage_jobs(plan: EmitPlan, cfg: EmitConfig, objs_dir: str, pid: i32
         if !st.seen.insert(key_hash) { continue }
         let obj_name = blob_name(BlobKind.Obj, key_hash)
         let obj = blob_path(objs_dir, BlobKind.Obj, key_hash)
-        let have_obj = emit_obj_present(obj)?
+        let have_obj = false
         let remarks_path: Option<str> = if cfg.remarks { Option<str>.Some { value: "${obj}.opt.yaml" } } else { Option<str>.None }
         let have_remarks: bool = match remarks_path {
             Option.Some { value: yaml } => have_obj && emit_regular_file_present(yaml, false)

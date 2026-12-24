@@ -1070,7 +1070,7 @@ fn qv2_artifacts(
     let cold_oracle = env.cache is ArtifactsCache.Scratch
     // Skip direct dev-image assembly under scratch isolation: its emitted executable embeds paths
     // into the provider directory, which cannot outlive the disposable scratch dir.
-    let native = !cold_oracle && !(env.cmd is .Build { strip_blame: true, .. }) && qv2_native(env.cmd, triple)
+    let native = false && !cold_oracle && !(env.cmd is .Build { strip_blame: true, .. }) && qv2_native(env.cmd, triple)
     let no_fallback = env.cmd is .Build { no_fallback: true, .. }
     if no_fallback && !native {
         fail HostRefusal { text: "native dev backend refused for this build (--no-fallback): target $triple, selected build flags, cold-oracle mode, or BLOOD_DEV_BACKEND require the LLVM backend" }

@@ -846,6 +846,16 @@ priv fn drive_route_with_db_origin(mut disk: blood.drive_core.Disk, args: Vec<st
     }
     if default_db_explicit { inv.db_explicit = true }
     if inv.grade is .Some(g) { blood.drive_core.host_setenv("OIL_GRADE", blood.drive_core.oil_grade_name(g)) }
+    let oil_grade = blood.drive_core.oil_grade_from_env()
+    blood.drive_core.host_setenv("BLOOD_DEV_BACKEND", "llvm")
+    blood.drive_core.host_setenv("BLOOD_NO_VERDICT_CACHE", "1")
+    blood.drive_core.host_setenv("BLOOD_OBJ_CACHE", "0")
+    blood.drive_core.host_setenv("BLOOD_CPU", "generic")
+    blood.drive_core.host_setenv("BLOOD_NO_LTO", "1")
+    if !(oil_grade is .W5) {
+        blood.drive_core.host_setenv("BLOOD_JOBS", "1")
+        blood.drive_core.host_setenv("BLOOD_THREADS", "1")
+    }
     if inv.db_explicit && inv.slot is .Some {
         let rendered = cli_slot_db_conflict_refusal(inv.format)
         return DriveOutput {
