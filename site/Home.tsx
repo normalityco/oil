@@ -23,14 +23,12 @@ import "./landing.css"
 import "./home-preview.css"
 import "./Kawaii.css"
 
-const repo = "https://github.com/anomalyco/blood"
-const discord = "https://discord.gg/blood-lang"
+const repo = "https://github.com/wlft/oil"
 const starts = {
-  agent: `Set up Blood from ${repo} and read its skill.`,
-  terminal: `curl -fsSLO ${repo}/raw/HEAD/tools/install/install.sh &&
-  sh install.sh
-export PATH="$HOME/.blood/bin:$PATH"
-blood new hello && cd hello && blood test && blood run`,
+  agent: `Set up Oil from ${repo} and read its README.`,
+  terminal: `git clone ${repo} && cd oil
+blood load --stage-only . && blood build --dev blood.drive.main -o ./oil
+./oil new hello && cd hello && ../oil test && ../oil run`,
 }
 // The number is centered, so a longer one moves its right edge. The edge rides the digits' spring.
 function Speed({times}: {times:number}) {
@@ -82,7 +80,6 @@ function Install() {
       {ways.map(key=><div key={key}>
         <Command way={key}/>
         <a className="start-github" href={repo}>GitHub <OutArrow/></a>
-        <a className="start-github" href={discord}>Discord <OutArrow/></a>
       </div>)}
     </Pages>
   </div>
@@ -92,10 +89,10 @@ function Header(){
   return <header id="top" className="bs-hero">
     <InkFieldBg/>
     <BloodLockup/>
-    <h1 className="bs-sr-only">Blood: a stupidly fast language for building anything</h1>
+    <h1 className="bs-sr-only">Oil: a stupidly slow language for building anything</h1>
     <div className="bs-hero-sub">
       <p className="bs-hero-lead">
-        a <BloodStamp href="#bench">stupidly fast</BloodStamp> language for building anything.<br/><BloodStamp href="#borrowing">memory-safe</BloodStamp> with <BloodStamp href="#effects">typed effects</BloodStamp> and <BloodStamp href="#verify">built-in verification</BloodStamp>.<br/>no garbage collector. includes a <BloodStamp href="#ui">native UI</BloodStamp> library.
+        a <BloodStamp href="#bench">stupidly slow</BloodStamp> language for building anything.<br/><BloodStamp href="#borrowing">memory-safe</BloodStamp> with <BloodStamp href="#effects">typed effects</BloodStamp> and <BloodStamp href="#verify">built-in verification</BloodStamp>.<br/>no garbage collector. includes a <BloodStamp href="#ui">native UI</BloodStamp> library.
       </p>
       <p className="hero-warning">
         <strong>early pre-alpha.</strong> cryptography and TLS are unaudited. do not use them in production.
@@ -105,61 +102,54 @@ function Header(){
   </header>
 }
 
-type Suite = "grep" | "tools" | "json" | "compression" | "numbers" | "images" | "size"
+type Suite = "w5" | "w10_30" | "w90" | "size"
 type Row = (typeof results)[Suite]["rows"][number]
 type Value = {n:number, d:number, suffix:string}
-const isWin = (r: Row) => !r.tie && r.blood < r.rival
+const isRow = (r: Row) => !r.tie && r.blood > r.rival
 const time = (ms: number): Value => ms<10 ? {n:ms,d:2,suffix:" ms"} : ms<1000 ? {n:ms,d:1,suffix:" ms"} : {n:ms/1000,d:2,suffix:" s"}
 const bytes = (n: number): Value => n<1e6 ? {n:n/1000,d:0,suffix:" kB"} : {n:n/1e6,d:1,suffix:" MB"}
 const suites: {id:Suite, tab:string, rival:string, rows:string, headline:number, text:string}[] = [
-  {id:"grep", tab:"grep", rival:"ripgrep 14", rows:"search", headline:0,
-    text:"faster than ripgrep at a regex search through a 50 MB log."},
-  {id:"tools", tab:"tools", rival:"other", rows:"task, tool", headline:0,
-    text:"faster than jq at filtering a 15 MB JSON file."},
-  {id:"json", tab:"JSON", rival:"simdjson", rows:"file", headline:0,
-    text:"faster than simdjson on the gsoc JSON stream."},
-  {id:"compression", tab:"zlib", rival:"libdeflate", rows:"level, file size", headline:1,
-    text:`faster than libdeflate at level 6. the file is ${results.compression.l6Size}.`},
-  {id:"numbers", tab:"floats", rival:"fast_float", rows:"file", headline:0,
-    text:"faster than fast_float at parsing map coordinates with identical results."},
-  {id:"images", tab:"images", rival:"library", rows:"4K image, library", headline:0,
-    text:"faster than libjpeg-turbo at decoding a 4K JPEG with identical pixels."},
-  {id:"size", tab:"size", rival:"Rust", rows:"WebAssembly, gzip", headline:0,
-    text:"smaller than Rust. one WebAssembly module with six workloads, after gzip."},
+  {id:"w5", tab:"5W", rival:"Blood -O3", rows:"workload", headline:0,
+    text:"slower than Blood 0.0.22 -O3 across the reference suite at SAE 5W."},
+  {id:"w10_30", tab:"10W-30", rival:"Blood -O3", rows:"workload", headline:0,
+    text:"slower than Blood 0.0.22 -O3 across the reference suite at SAE 10W-30."},
+  {id:"w90", tab:"90W", rival:"Blood -O3", rows:"workload", headline:0,
+    text:"slower than Blood 0.0.22 -O3 across the reference suite at SAE 90W."},
+  {id:"size", tab:"size", rival:"Blood -O3", rows:"binary", headline:0,
+    text:"larger than Blood 0.0.22 -O3 with -O0, noinline optnone and debug line tables."},
 ]
 const suiteTabs = suites.map(({id,tab}) => [id,tab] as const)
-const maxRows = Math.max(1, ...suites.map(s => results[s.id].rows.filter(isWin).length))
-const word = (n: number, size: boolean) => ({n, d:n>=10?0:2, suffix:size?"× smaller":"× faster"})
+const maxRows = Math.max(1, ...suites.map(s => results[s.id].rows.filter(isRow).length))
+const word = (n: number, size: boolean) => ({n, d:n>=10?0:2, suffix:size?"× larger":"× slower"})
 
 function Benchmarks(){
-  const [tab, choose] = useState<Suite>("grep")
+  const [tab, choose] = useState<Suite>("w10_30")
   const step = (d:1|-1) => choose(old=>suites[(suites.findIndex(({id})=>id===old)+d+suites.length)%suites.length]!.id)
   const suite = suites.find(({id})=>id===tab)!
   const size = tab === "size", show = size ? bytes : time
-  const resultsHref = size ? `${repo}/blob/HEAD/bench/wasm/README.md#size` : `${repo}-benchmarks`
-  // Rows Blood wins. The benchmarks repository has every row, including ties and losses.
-  const rows = results[tab].rows.filter(isWin)
+  const resultsHref = `${repo}/blob/HEAD/bench/oil/main.blood`
+  const rows = results[tab].rows.filter(isRow)
   const lead = (s: typeof suite) => {
     const r = results[s.id].rows[s.headline]
-    if (!r || !isWin(r)) throw new Error(`Headline is not a win: ${s.id}`)
-    return r.rival/r.blood
+    if (!r || !isRow(r)) throw new Error(`Headline invalid: ${s.id}`)
+    return r.blood/r.rival
   }
   const bars = rows.map(({label,blood,rival})=>({
-    label, frac:blood/rival, gain:word(rival/blood,size), bloodVal:show(blood), rivalVal:show(rival),
+    label, frac:Math.min(0.99, Math.max(0.55, 1 - rival/blood)), gain:word(blood/rival,size), bloodVal:show(blood), rivalVal:show(rival),
   }))
   return <section id="bench" className="bs-band bs-band-first" aria-label="Benchmarks">
     <div className="bs-rail">
-      <h2>really fast</h2>
+      <h2>really slow</h2>
       <div className="bench-headlines">
         <p><BloodStamp className="speed-stamp"><Speed times={lead(suite)}/></BloodStamp> {suite.text}</p>
         {suites.map(s=><p key={s.id} aria-hidden="true"><BloodStamp className="speed-stamp">{lead(s).toFixed(lead(s)>=10?0:2)}×</BloodStamp> {s.text}</p>)}
       </div>
-      <a className="bs-rail-link" href={resultsHref}>full results <OutArrow /></a>
+      <a className="bs-rail-link" href={resultsHref}>benchmark source <OutArrow /></a>
     </div>
     <div className="bs-body tool-charts">
-      <ChartDeck bloodName="Blood" maxRows={maxRows} tabs={suiteTabs} tab={tab}
-        active={{rows:bars,workloadCol:suite.rows,gainCol:"",bloodCol:"Blood",rivalCol:suite.rival,rivalTitle:"",
-          footLeft:"",detailLabel:"full results",detailHref:resultsHref}}
+      <ChartDeck bloodName="Oil" maxRows={maxRows} tabs={suiteTabs} tab={tab}
+        active={{rows:bars,workloadCol:suite.rows,gainCol:"",bloodCol:"Oil",rivalCol:suite.rival,rivalTitle:"",
+          footLeft:"",detailLabel:"benchmark source",detailHref:resultsHref}}
         onSelect={choose} onStep={step} ariaLabel="Benchmarks"/>
     </div>
   </section>

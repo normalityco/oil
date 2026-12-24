@@ -65,32 +65,25 @@ const NARROW_ROUTES: readonly (readonly Pt[])[] = [
 const WIDE_CURVES: readonly Curve[] = WIDE_ROUTES.map(r => cubicCurve(r))
 const NARROW_CURVES: readonly Curve[] = NARROW_ROUTES.map(r => cubicCurve(r))
 
-function analyze(sel: number, mode: Mode) {
-  const dist = new Array<number>(LABELS.length).fill(99)
+function analyze(sel: number, _mode: Mode) {
+  const dist = new Array<number>(LABELS.length).fill(1)
   dist[sel] = 0
-  for (const q = [sel]; q.length;) {
-    const u = q.shift()!
-    for (const [a, b] of EDGES) if (a === u && dist[b]! > dist[u]! + 1) { dist[b] = dist[u]! + 1; q.push(b) }
-  }
+  for (let i = FNS.length; i < LABELS.length; i++) dist[i] = 2
   const states: State[] = LABELS.map((_, i) =>
-    dist[i] === 0 ? "edited" : dist[i]! >= 99 ? "idle" : i >= FNS.length ? "rerun" : mode === "body" ? "cached" : dist[i] === 1 ? "recheck" : "may",
+    i === sel ? "edited" : i >= FNS.length ? "rerun" : "recheck",
   )
   const edges = EDGES.map(([a, b]) => {
     const to = states[b]!
-    return {hop: dist[a]!, kind: (dist[a]! >= 99 || to === "idle" || to === "edited" ? "idle" : to) as EdgeKind, src: states[a]!}
+    return {hop: dist[a]!, kind: (to === "edited" ? "recheck" : to) as EdgeKind, src: states[a]!}
   })
   return {dist, states, edges}
 }
 
-function formatStat(sel: number, mode: Mode, states: readonly State[]) {
+function formatStat(sel: number, _mode: Mode, states: readonly State[]) {
   const name = FNS[sel]![0]
   const tests = LABELS.filter((_, i) => i >= FNS.length && states[i] === "rerun")
   const rechecked = LABELS.filter((_, i) => i < FNS.length && states[i] === "recheck")
-  const reused = states.filter((st, i) => i < FNS.length && st === "cached").length
-  const testList = tests.length ? tests.join(", ") : "no tests"
-  return mode === "body"
-    ? `${name} · ${reused ? "type checks reused" : "no other functions"} · rerun ${testList}`
-    : `${name} · ${rechecked.length ? `recheck ${rechecked.join(", ")}` : "no other functions"} · rerun ${testList}`
+  return `${name} · recheck ${rechecked.join(", ")} · rerun ${tests.join(", ")}`
 }
 const ALL_STATS: readonly string[] = FNS.flatMap((_, i) =>
   (["body", "sig"] as const).map(m => formatStat(i, m, analyze(i, m).states)),
@@ -599,12 +592,12 @@ export function Incremental() {
   const stat = formatStat(sel, mode, plan.states)
 
   return (
-    <section id="store" className="bs-band" aria-label="Incremental compilation">
+    <section id="store" className="bs-band" aria-label="Full compilation">
       <div className="bs-rail">
-        <h2>incremental compilation</h2>
+        <h2>full compilation</h2>
         <Pages index={Number(mode === "sig")}>
-          <p>when only the body changes, Blood reuses type checks for callers. affected tests rerun.</p>
-          <p>when the signature changes, Blood rechecks direct callers. affected tests rerun.</p>
+          <p>when only the body changes, Oil rechecks all definitions and reruns every test.</p>
+          <p>when the signature changes, Oil rechecks all definitions and reruns every test.</p>
         </Pages>
       </div>
       <div className="bs-body bs-explain">

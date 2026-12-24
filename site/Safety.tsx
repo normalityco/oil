@@ -519,7 +519,7 @@ export function Bounds() {
     <div className="bs-body bs-explain">
       <Search/>
       <div className="bs-charts-head bs-charts-head-only">
-        <Tabs items={[["blood", "Blood"], ["x86", "compiled"], ["rust", "Rust"]]} value={lang} onChange={pick} label="Byte search"/>
+        <Tabs items={[["blood", "Oil"], ["x86", "compiled"], ["rust", "Rust"]]} value={lang} onChange={pick} label="Byte search"/>
       </div>
       <Pages className="ink-pages scan-versions" index={["blood","x86","rust"].indexOf(lang)}>
         <div>

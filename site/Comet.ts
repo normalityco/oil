@@ -167,7 +167,7 @@ function buildPalette(base: Rgb, baseCool: Rgb, tint: Rgb, tintCool: Rgb, hot: s
   out[HOT_BUCKET] = hot
   return out
 }
-const PALETTE = buildPalette([239, 238, 233], [150, 146, 140], [248, 54, 78], [168, 50, 66], "#ffffff")
+const PALETTE = buildPalette([239, 238, 233], [150, 146, 140], [232, 154, 42], [168, 110, 32], "#ffffff")
 const KAWAII_PALETTE = buildPalette([255, 244, 232], [216, 192, 255], [255, 96, 154], [236, 132, 204], KAWAII.butter)
 
 export class InkBatch {
@@ -694,7 +694,7 @@ export function failStar(kawaii = false) {
   c.translate(20, 20)
   c.fillStyle = black
   disc(c, 0, 0, 4.2)
-  c.fillStyle = "#f2304a"
+  c.fillStyle = "#d99122"
   const rand = seed(919)
   screen(c, 16, 16, (x, y) => {
     const u = (x + y) * 0.7071, v = (y - x) * 0.7071
@@ -705,7 +705,7 @@ export function failStar(kawaii = false) {
     return (core + halo + 1.55 * Math.exp(-ray * 2.1 - r / 9.5)) * unit((16 - r) / 8)
   }, 1.25)
   c.rotate(Math.PI / 4)
-  c.fillStyle = "#ff4b64"
+  c.fillStyle = "#f0ad3e"
   for (let i = 0; i < 4; i++) {
     c.rotate(tau / 4)
     c.beginPath()
@@ -714,7 +714,7 @@ export function failStar(kawaii = false) {
     c.lineTo(1.25, 0)
     c.fill()
   }
-  c.fillStyle = "#ffd0d6"
+  c.fillStyle = "#ffe6b8"
   disc(c, 0, 0, 2.2)
   return (cachedFail = c.canvas)
 }

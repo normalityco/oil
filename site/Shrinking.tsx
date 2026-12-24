@@ -93,7 +93,7 @@ const MORPH_DURATION = .36
 const STILL_TIME = 2.41
 const MAX_FOUND = 104
 const SMALL_TOP = .88
-const RED = "#f22c46"
+const RED = "#d99122"
 
 const clamp = (x: number, lo = 0, hi = 1) => x < lo ? lo : x > hi ? hi : x
 const smooth = (x: number) => { const t = clamp(x); return t * t * (3 - 2 * t) }
@@ -740,7 +740,7 @@ void main() {
   float rInk = mix(rShape, 1.0, smoothstep(0.98 - 0.14 * kw, 1.1, rSz)) * min(1.0, redTone * (3.0 + kw * 0.8));
 
   vec3 paperCol = mix(vec3(0.935, 0.927, 0.902), vec3(1.0, 0.996, 0.988), clamp(whiteHot, 0.0, 1.0));
-  vec3 redCol = mix(vec3(0.92, 0.14, 0.24), vec3(1.0, 0.30, 0.38), clamp(redHot, 0.0, 1.0));
+  vec3 redCol = mix(vec3(0.82, 0.52, 0.10), vec3(0.96, 0.72, 0.28), clamp(redHot, 0.0, 1.0));
   if (kw > 0.01) {
     float vFrac = clamp((q.y - yLock) / max(1.0, yBase - yLock), 0.0, 1.0);
     float inLockBar = smoothstep(lockX - 4.0, lockX, q.x) * (1.0 - smoothstep(shBot - 1.5, shBot + 1.5, q.y)) * smoothstep(shTop - 2.0, shTop + 1.0, q.y) * lockDrop;
@@ -772,7 +772,7 @@ void main() {
       float halo = exp(-sr / 4.8) * 0.22;
       float spBoost = 1.0 + uDance.y * 0.7 * uDance.w;
       float spark = clamp((arm * 0.9 + core * 1.15 + halo) * endProg * spBoost, 0.0, 1.0);
-      vec3 darkSp = mix(vec3(0.98, 0.18, 0.29), vec3(1.0, 0.74, 0.78), clamp(core * 0.85, 0.0, 1.0));
+      vec3 darkSp = mix(vec3(0.88, 0.56, 0.12), vec3(1.0, 0.86, 0.58), clamp(core * 0.85, 0.0, 1.0));
       vec3 kSp = mix(vec3(1.0, 0.52, 0.70), vec3(1.0, 0.95, 0.76), clamp(core * 0.9 + 0.2, 0.0, 1.0));
       vec3 sparkCol = mix(darkSp, kSp, kw);
       col = col * (1.0 - spark) + sparkCol * spark;

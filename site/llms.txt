@@ -1,23 +1,25 @@
-# Blood
+# Oil
 
-> A stupidly fast language for building anything. Blood is memory-safe and has no garbage collector. It is in early pre-alpha, with no backward compatibility before 1.0. Cryptography and TLS are unaudited. Do not use them in production.
+> A stupidly slow language for building anything. Oil is memory-safe and has no garbage collector. It is in early pre-alpha, with no backward compatibility before 1.0. Cryptography and TLS are unaudited. Do not use them in production.
 
 ## Install
 
-Follow the [README](https://github.com/anomalyco/blood#readme). It lists the supported platforms and prerequisites. Prebuilt compilers are on [GitHub Releases](https://github.com/anomalyco/blood/releases). If there is no archive for your platform, stop and say so.
+Follow the [README](https://github.com/wlft/oil#readme). Build `oil` from source with the pinned Blood 0.0.22 seed toolchain, then verify with a new project:
 
-Ask before running an installer. Then check the toolchain with a new project:
+    oil --version
+    oil new hello && cd hello && oil check && oil test && oil build --grade 10W-30 && oil run
 
-    blood --version
-    blood new hello && cd hello && blood check && blood test && blood build && blood run
+## Viscosity profiles
+
+Select a profile with `--grade 5W`, `--grade 10W-30` (default), or `--grade 90W`, or set `OIL_GRADE`. `oil refine` is an alias for `oil build`.
 
 ## Working with an agent
 
-Read `skills/blood/SKILL.md` in the [repository](https://github.com/anomalyco/blood) before writing Blood. The same directory contains examples and references. `blood guide` explains the syntax and core rules. `blood guide std` lists the standard library. After an edit, run `blood check` and `blood test`.
+Read `skills/blood/SKILL.md` in the [repository](https://github.com/wlft/oil) before writing Oil. `oil guide` explains the syntax and core rules. `oil guide std` lists the standard library. After an edit, run `oil check` and `oil test`.
 
 ## Checked examples
 
-The examples run on Blood 0.0.19. The HTTP derive needs the `http` package and the airlock model needs `verify`. The shrinking test fails on purpose.
+The examples use `bench/oil/main.blood` for reference timings, `http` for HTTP derives, and `verify` for the airlock model. The shrinking test fails on purpose.
 
 - [A complete command-line program](./orbit.blood.txt) with two tests.
 - Derives: [columns](./derive-soa.blood.txt), [JSON](./derive-json.blood.txt), [CLI](./derive-cli.blood.txt), [HTTP](./derive-http.blood.txt).

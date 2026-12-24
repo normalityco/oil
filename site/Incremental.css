@@ -29,7 +29,7 @@
 #store .ic-tag {
   font-size: 11px;
   letter-spacing: 0.03em;
-  fill: #d94a5e;
+  fill: #d99530;
   opacity: 0;
   pointer-events: none;
   transition: opacity 55ms ease-in;
@@ -48,9 +48,9 @@
 #store .ic-diff { margin: 1.4em 0 0; }
 #store .ic-line { display: grid; grid-template-columns: 3ch minmax(0,1fr); }
 #store .ic-mark { text-align: center; user-select: none; color: transparent; }
-#store .ic-line[data-mark="-"] { background: #dc1f3a1f; }
+#store .ic-line[data-mark="-"] { background: #c981161f; }
 #store .ic-line[data-mark="-"] .source-row { opacity: .62; }
-#store .ic-line[data-mark="-"] .ic-mark { color: #ff4258; }
+#store .ic-line[data-mark="-"] .ic-mark { color: #e39a2b; }
 #store .ic-line[data-mark="+"] { background: #86b36a21; }
 #store .ic-line[data-mark="+"] .ic-mark { color: #9ccb7e; }
 

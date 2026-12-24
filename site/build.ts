@@ -37,8 +37,17 @@ async function adapt(file:string, transform:(text:string)=>string){
  const src=await Bun.file(landing+file).text()
  await Bun.write(landing+file,transform(src))
 }
-await adapt("sheet.tsx",text=>text.replaceAll('href={t.href}','href={"https://blood-lang.org"+t.href}')
- .replace('window.location.href = t.href','window.location.href = "https://blood-lang.org"+t.href')
+await adapt("sheet.tsx",text=>text
+ .replace('const REPO_URL = "https://github.com/anomalyco/blood"','const REPO_URL = "https://github.com/wlft/oil"')
+ .replace('type Word = "BLOOD"','type Word = "OIL" | "BLOOD"')
+ .replaceAll('BLOOD: [946.09, 15.39, 933.07],','OIL: [480, 12, 470],\n      BLOOD: [946.09, 15.39, 933.07],')
+ .replace('const MARK_CAPS = DROP_W / DROP_H + 0.2 + inkWidth("BLOOD") / CAP','const MARK_CAPS = DROP_W / DROP_H + 0.2 + inkWidth("OIL") / CAP')
+ .replace('const mark = <InkWord text="BLOOD" />','const mark = <InkWord text="OIL" />')
+ .replaceAll('aria-label="Back to Blood"','aria-label="Back to Oil"')
+ .replaceAll('aria-label="Blood"','aria-label="Oil"')
+ .replaceAll('title="blood-lang.org"','title="oil-lang.org"')
+ .replaceAll('href={t.href}','href={"https://github.com/wlft/oil"}')
+ .replace('window.location.href = t.href','window.location.href = "https://github.com/wlft/oil"')
  .replace(/ +const s = SPEEDS\[i\]!\n/,"")
  .replace(/ +<span className="bs-d2-x">.*\n/,"")
  .replace(/ +<span className="bs-d2-vs">[\s\S]*?(?=              <span className="bs-d2-spec">)/,"              </span>\n")
@@ -46,9 +55,19 @@ await adapt("sheet.tsx",text=>text.replaceAll('href={t.href}','href={"https://bl
  .replace("(kawaii ? equipMenu : specGrid)","specGrid")
  .replace("next week","more tools")
  .replaceAll('href="/"','href="#top"').replaceAll('href="/llms.txt"','href="./llms.txt"')
- .replaceAll('href="/changelog"','href="https://blood-lang.org/changelog"')
- .replace('github<OutArrow /></a>\n        <a href="./llms.txt"','github<OutArrow /></a>\n        <a href="https://discord.gg/blood-lang" {...out} onClick={close}>discord<OutArrow /></a>\n        <a href="./llms.txt"')
- .replace('rel="noopener">github</a>\n','rel="noopener">github</a> · <a href="https://discord.gg/blood-lang" target="_blank" rel="noopener">discord</a>\n'))
+ .replaceAll('href="/changelog"','href="https://github.com/wlft/oil/commits/main"')
+ .replace(/<a className="bs-sig-link"[\s\S]*?<\/a>/,"")
+ .replace('©2026 <a href="https://anoma.ly">anomaly</a> · <a href={REPO_URL} target="_blank" rel="noopener">github</a>','©2026 oil · <a href={REPO_URL} target="_blank" rel="noopener">github</a>'))
+await adapt("landing.css",text=>text
+ .replaceAll("#dc1f3a","#c98116")
+ .replaceAll("#b8162e","#9e620c")
+ .replaceAll("#e8324c","#e39a2b")
+ .replaceAll("rgba(220, 31, 58","rgba(201, 129, 22")
+ .replaceAll("rgba(220,31,58","rgba(201,129,22"))
+await adapt("inkSim.ts",text=>text
+ .replace("const vec3 RED = vec3(220.0, 31.0, 58.0) / 255.0;","const vec3 RED = vec3(201.0, 129.0, 22.0) / 255.0;")
+ .replace("const vec3 WET = vec3(244.0, 104.0, 118.0) / 255.0;","const vec3 WET = vec3(242.0, 184.0, 75.0) / 255.0;"))
+await adapt("requiemRain.ts",text=>text.replace('const RED = "#dc1f3a"','const RED = "#c98116"'))
 // Narrow the archived Node readFile declaration for TypeScript 6.
 await adapt("requiemDsp.ts",text=>text.replace("Promise<Uint8Array>","Promise<Uint8Array<ArrayBuffer>>"))
 function mustReplace(src:string, from:string, to:string, label:string){
@@ -143,6 +162,9 @@ await Bun.write(landing+"examples.json",JSON.stringify(examples))
 // The original ink listens on window. Avoid forcing layout on every pointer
 // move while dragging a graphic several screens away from the hero.
 await adapt("InkFieldBg.tsx", text=>text
+ .replace("const vec3 WINE = vec3(28., 7., 11.) / 255.;","const vec3 WINE = vec3(30., 20., 7.) / 255.;")
+ .replace("col += vec3(28., 4., 8.) / 255.","col += vec3(32., 20., 5.) / 255.")
+ .replace("col += vec3(72., 10., 20.) / 255.","col += vec3(78., 50., 12.) / 255.")
  .replaceAll("      const [x, y] = local(e)", "      if (!visible || document.hidden) return\n      const [x, y] = local(e)"))
 // Layout belongs to the resize observer. A click or a scrub can reuse the
 // positions without reading back the layout it just changed.
@@ -190,6 +212,8 @@ const universe=Buffer.from(await Bun.file("./wasm-bin/universe.wasm").arrayBuffe
 const deriveRev=Bun.hash(await Bun.file(out+"/derived.wasm").arrayBuffer()).toString(36)
 const inkRev=Bun.hash(await Bun.file(out+"/examples.wasm").arrayBuffer()).toString(36)
 await adapt("BenchCharts.tsx",text=>text
+ .replace("const vec3 RED = vec3(220.0, 31.0, 58.0) / 255.0;","const vec3 RED = vec3(201.0, 129.0, 22.0) / 255.0;")
+ .replace("const vec3 WET = vec3(244.0, 104.0, 118.0) / 255.0;","const vec3 WET = vec3(242.0, 184.0, 75.0) / 255.0;")
  .replace('import { type ArrowKey, grooveBeat, grooveDetach, grooveKey, grooveMeters } from "./bloodGroove"','import { type ArrowKey, grooveBeat, grooveDetach, grooveKey, grooveMeters, groovePlaying } from "./bloodGroove"\nimport { sampleDance } from "./Dance"')
  // During the song the chart keeps its rows. Each bar bounces out from its measured length and escalates with Dance.ts.
  .replace("vizTargets[i]!.frac = 0.012 + 0.985 * meters[i]!","vizTargets[i]!.frac = Math.min(1, (targetRef.current[i]?.frac ?? 0) + (0.16 + 0.36 * sampleDance().gain) * meters[i]!)")
@@ -297,7 +321,7 @@ for(const item of result.outputs){
 const server=await Bun.build({entrypoints:[landing+"prerender.tsx"],outdir:work+"/server",target:"bun",define,external})
 if(!server.success)throw new Error(server.logs.join("\n"))
 const media={matches:false,addEventListener(){},removeEventListener(){}}
-Object.assign(globalThis,{matchMedia:()=>media,location:new URL("https://blood-lang.org/")})
+Object.assign(globalThis,{matchMedia:()=>media,location:new URL("https://oil-lang.org/")})
 const {html:prerender}=await import(resolve(work+"/server/prerender.js")+"?v="+Date.now())
 const body=relative(prerender())
 await cp(work+"/public/fonts",out+"/fonts",{recursive:true})

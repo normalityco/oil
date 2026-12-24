@@ -51,7 +51,7 @@ vec4 light(vec3 normal) {
              + .91*shine(r,vec3(-.88,-.18,-.17),vec3(.095,.31,.70))
              + .64*shine(r,vec3(.62,.63,-.44),vec3(.31,.11,.65))
              + rim*sun*1.4;
-  vec3 red = vec3(.97,.037,.114)*(.65+.35*ruby);
+  vec3 red = vec3(.78,.48,.08)*(.65+.35*ruby);
   if (kawaii) red = mix(vec3(1.,.28,.55),vec3(1.,.72,.84),.3+.7*sun)*(.8+.28*ruby) + vec3(.8,.72,1.)*rim*.46;
   return vec4(mix(red,paper,smoothstep(.07,1.,spec)),.1+.87*ruby+.42*spec);
 }`
@@ -401,10 +401,10 @@ export function Finale(){
   },[])
   return <section id="wasm" className="bs-band">
     <div className="bs-rail"><h2>WebAssembly</h2>
-      <p>Blood compiles to WebAssembly, so it can run in a browser.</p>
+      <p>Oil compiles to WebAssembly, so it can run in a browser.</p>
     </div>
     <div className="bs-body bs-explain">
-      <Try act="click to splash it, hold to pull it.">a fluid simulation written in Blood. WebGL2 draws it.</Try>
+      <Try act="click to splash it, hold to pull it.">a fluid simulation written in Oil. WebGL2 draws it.</Try>
       <canvas className="liquid" ref={canvas}/>
       <p ref={stats} className="liquid-stats" aria-live="off">{"\u00a0"}</p>
       <NeoBloodCode lines={lines} rows={lines.length}/>
