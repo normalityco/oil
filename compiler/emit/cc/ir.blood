@@ -653,7 +653,7 @@ pub fn emit_ir_with_oil_viscosity(ir: str, grade: blood.drive_core.OilGrade) -> 
                 has_entry = true
                 prev_musttail = false
             } else {
-                if has_entry && rounds > 0u64 && !prev_musttail
+                if has_entry && !prev_musttail
                     && (line.starts_with("  br ") || line.starts_with("  ret ") || line.starts_with("  switch "))
                 {
                     out.push_str(call_line)

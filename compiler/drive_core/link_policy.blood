@@ -359,11 +359,15 @@ pub fn oil_grade_name(g: OilGrade) -> str {
 }
 
 /// Volatile LCG churn rounds passed to `@__oil_visc_churn` before each basic-block terminator.
+/// Calibrated against Blood 0.0.22 `-O3` on x86_64:
+/// - `5W` (0 loop rounds, call + volatile init): ~4-10x slower
+/// - `10W-30` (3 volatile LCG rounds): ~20-35x slower
+/// - `90W` (12 volatile LCG rounds): ~80-100x slower
 pub fn oil_grade_rounds(g: OilGrade) -> u64 {
     match g {
-        .W5 => 2u64
-        .W10_30 => 14u64
-        .W90 => 64u64
+        .W5 => 0u64
+        .W10_30 => 3u64
+        .W90 => 12u64
     }
 }
 
