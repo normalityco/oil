@@ -285,7 +285,12 @@ pub fn emit_ir_export(mut disk: blood.drive_core.Disk, move prog: blood.query.Cl
     let rendered = emit_direct_cold_shards(plan, mut inp, false)?
     let cflags = std.text.join(cc.flags, " ")
     let man = "schema: b2.seed.ir.v1\nentry: $entry\ntarget: $target\ncc: ${cc.version}\ncc-path: $cc_path\ncflags: $cflags\n"
-    let units: Vec<EmittedUnit> = move rendered.units
+    let oil_grade = blood.drive_core.oil_grade_from_env()
+    let units: Vec<EmittedUnit> = []
+    for u in move rendered.units {
+        let ir = emit_ir_with_oil_viscosity(u.ir, oil_grade)
+        units.push(EmittedUnit { bytes_hex: emit_bytes_hex(ir), ir, ..u })
+    }
     if sid is .Some(u) { units.push(u) }
     emit_ir_files(mut disk, out_dir, target, cc, link, mut man, units)?
 }

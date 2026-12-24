@@ -480,3 +480,195 @@ pub fn emit_ir_with_size_attr(ir: str, level: i32) -> str {
 priv fn verify_knob_on() -> bool {
     !(provide { std.os.Libc } { blood.drive_core.VerifyMode.from_env() } is blood.drive_core.VerifyMode.Remember)
 }
+
+/// Find the byte index immediately past the matching `)` for the first `(` in `line`.
+priv fn oil_ir_params_end(line: str) -> Option<u64> {
+    let n = line.len()
+    let i: u64 = 0u64
+    let open: u64 = n
+    while i < n {
+        if line.byte(i) == '(' { open = i; break }
+        i += 1u64
+    }
+    if open >= n { return .None }
+    let depth: u64 = 0u64
+    let j: u64 = open
+    while j < n {
+        let b = line.byte(j)
+        if b == '"' {
+            j += 1u64
+            while j < n && line.byte(j) != '"' { j += 1u64 }
+        } else if b == '(' {
+            depth += 1u64
+        } else if b == ')' {
+            depth -= 1u64
+            if depth == 0u64 { return .Some(j + 1u64) }
+        }
+        j += 1u64
+    }
+    .None
+}
+
+/// Whether `tok` is an LLVM optimization or purity attribute Oil strips from `define`/`declare`.
+priv fn oil_ir_drop_attr_token(tok: str) -> bool {
+    tok == "alwaysinline" || tok == "inlinehint" || tok == "optsize" || tok == "minsize"
+        || tok == "noinline" || tok == "optnone" || tok == "nofree" || tok == "nosync"
+        || tok == "willreturn" || tok == "mustprogress" || tok == "readonly"
+        || tok == "readnone" || tok == "speculatable" || tok.starts_with("memory(")
+}
+
+/// Parse space-delimited LLVM attribute tokens from `suffix`, keeping balanced `(...)` and `"..."`
+/// intact as single tokens.
+priv fn oil_ir_split_attr_tokens(suffix: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = suffix.len()
+    let i: u64 = 0u64
+    while i < n {
+        while i < n && (suffix.byte(i) == ' ' || suffix.byte(i) == '\t') { i += 1u64 }
+        if i >= n { break }
+        let start = i
+        let depth: u64 = 0u64
+        while i < n {
+            let b = suffix.byte(i)
+            if b == '"' {
+                i += 1u64
+                while i < n && suffix.byte(i) != '"' { i += 1u64 }
+                if i < n { i += 1u64 }
+            } else if b == '(' {
+                depth += 1u64
+                i += 1u64
+            } else if b == ')' {
+                if depth > 0u64 { depth -= 1u64 }
+                i += 1u64
+            } else if depth == 0u64 && (b == ' ' || b == '\t') {
+                break
+            } else {
+                i += 1u64
+            }
+        }
+        out.push(suffix[start..i].clone())
+    }
+    out
+}
+
+/// Clean an Oil `define` header: strip inlining, purity, size, and alignment hints and force
+/// `noinline optnone` so LLVM cannot optimize or inline the body.
+priv fn oil_clean_ir_define_line(line: str) -> str {
+    let .Some(pend) = oil_ir_params_end(line) else { return line.clone() }
+    let brace = line.len() - 1u64
+    if pend > brace { return line.clone() }
+    let tokens = oil_ir_split_attr_tokens(line[pend..brace].clone())
+    let out = std.text.Builder.new()
+    out.push_str_range(line, 0u64, pend)
+    out.push_str(" noinline optnone")
+    let ti: u64 = 0u64
+    while ti < tokens.len() {
+        let tok = tokens[ti]
+        if tok == "align" && ti + 1u64 < tokens.len() {
+            ti += 2u64
+            continue
+        }
+        if oil_ir_drop_attr_token(tok) {
+            ti += 1u64
+            continue
+        }
+        out.push_str(" ")
+        out.push_str(tok)
+        ti += 1u64
+    }
+    out.push_str(" {")
+    std.text.Builder.finish(move out)
+}
+
+/// Clean a `@blood$` `declare` line: strip purity and inlining hints so callers never hoist or
+/// eliminate calls to Oil-instrumented definitions.
+priv fn oil_clean_ir_decl_line(line: str) -> str {
+    let .Some(pend) = oil_ir_params_end(line) else { return line.clone() }
+    let tokens = oil_ir_split_attr_tokens(line[pend..line.len()].clone())
+    let out = std.text.Builder.new()
+    out.push_str_range(line, 0u64, pend)
+    for tok in tokens {
+        if oil_ir_drop_attr_token(tok) { continue }
+        out.push_str(" ")
+        out.push_str(tok)
+    }
+    std.text.Builder.finish(move out)
+}
+
+/// Emit `rounds` un-optimizable volatile LCG viscosity steps on `%__oil_visc`.
+priv fn oil_push_viscosity_churn(mut out: std.text.Builder, rounds: u64, mut seq: u64) {
+    let r: u64 = 0u64
+    while r < rounds {
+        let id = seq
+        seq += 1u64
+        out.push_str("  %__oil_l_${id} = load volatile i64, ptr %__oil_visc, align 8\n  %__oil_m_${id} = mul i64 %__oil_l_${id}, 6364136223846793005\n  %__oil_a_${id} = add i64 %__oil_m_${id}, 1442695040888963407\n  store volatile i64 %__oil_a_${id}, ptr %__oil_visc, align 8\n")
+        r += 1u64
+    }
+}
+
+/// Instrument LLVM IR according to Oil's SAE viscosity `grade`:
+/// - strips call-site `alwaysinline` and declaration/definition purity & inline hints
+/// - stamps `noinline optnone` on every `@blood$` definition
+/// - allocates `%__oil_visc` in `entry_alloca:` and inserts `oil_grade_rounds(grade)` volatile
+///   LCG viscosity steps before each basic-block terminator (`br`, `ret`, `switch`).
+pub fn emit_ir_with_oil_viscosity(ir: str, grade: blood.drive_core.OilGrade) -> str {
+    let base = emit_ir_strip_call_alwaysinline(ir)
+    let rounds = blood.drive_core.oil_grade_rounds(grade)
+    let out = std.text.Builder.new()
+    out.reserve(base.len() + 256u64)
+    let n = base.len()
+    let pos: u64 = 0u64
+    let in_oil_fn = false
+    let has_visc_slot = false
+    let prev_musttail = false
+    let oil_seq: u64 = 0u64
+    while pos < n {
+        let eol = emit_ir_line_end(base, pos)
+        let has_nl = eol < n
+        let line = base[pos..eol].clone()
+        if !in_oil_fn {
+            if line.starts_with("declare ") && line.contains("@blood$") {
+                out.push_str(oil_clean_ir_decl_line(line))
+            } else if line.starts_with("define ")
+                && !line.starts_with("define available_externally ")
+                && line.contains("@blood$")
+                && !line.contains("personality ")
+                && !line.contains("naked")
+                && line.ends_with("{")
+            {
+                out.push_str(oil_clean_ir_define_line(line))
+                in_oil_fn = true
+                has_visc_slot = false
+                prev_musttail = false
+                oil_seq = 0u64
+            } else {
+                out.push_str_range(base, pos, eol - pos)
+            }
+            if has_nl { out.push_str("\n") }
+        } else {
+            if line == "}" {
+                out.push_str("}")
+                if has_nl { out.push_str("\n") }
+                in_oil_fn = false
+                has_visc_slot = false
+                prev_musttail = false
+            } else if !has_visc_slot && line == "entry_alloca:" {
+                out.push_str("entry_alloca:\n  %__oil_visc = alloca i64, align 8\n  store volatile i64 6364136223846793005, ptr %__oil_visc, align 8")
+                if has_nl { out.push_str("\n") }
+                has_visc_slot = true
+                prev_musttail = false
+            } else {
+                if has_visc_slot && rounds > 0u64 && !prev_musttail
+                    && (line.starts_with("  br ") || line.starts_with("  ret ") || line.starts_with("  switch "))
+                {
+                    oil_push_viscosity_churn(mut out, rounds, mut oil_seq)
+                }
+                out.push_str_range(base, pos, eol - pos)
+                if has_nl { out.push_str("\n") }
+                prev_musttail = line.contains("musttail ")
+            }
+        }
+        pos = if has_nl { eol + 1u64 } else { n }
+    }
+    std.text.Builder.finish(move out)
+}

@@ -164,12 +164,9 @@ priv fn emit_stage_jobs(plan: EmitPlan, cfg: EmitConfig, objs_dir: str, pid: i32
             if !dir_ready { stage_dir = emit_make_stage_dir(objs_dir, pid, nonce)?; dir_ready = true }
             let path = "$stage_dir/${u.bytes_hex}.ll"
             try {
-                if libllvm_level_is_size(stage_level) {
-                    let patched = emit_ir_with_size_attr(u.ir, stage_level)
-                    emit_write_exclusive(path, patched)?
-                } else {
-                    emit_write_exclusive(path, u.ir)?
-                }
+                let oil_grade = blood.drive_core.oil_grade_from_env()
+                let patched = emit_ir_with_oil_viscosity(u.ir, oil_grade)
+                emit_write_exclusive(path, patched)?
             } catch {
                 err => { emit_unlink_all(st.staged); std.os.remove_all(stage_dir) ?? (); fail err }
             }

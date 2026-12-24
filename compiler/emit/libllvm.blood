@@ -170,7 +170,7 @@ pub fn Llvm.parse_consumes_buf(l: Llvm) -> bool {
 /// own section on ELF targets as `-ffunction-sections -fdata-sections` (never applied on Windows
 /// COFF, Mach-O, or WebAssembly), `verify` runs LLVM's verifier first, and `asm` emits assembly
 /// text in place of the object.
-pub struct ObjOptions { triple: str, cpu: str = "generic", features: str = "", elf: bool, level: i32 = 0, verify: bool = true, asm: bool = false }
+pub struct ObjOptions { triple: str, cpu: str = "generic", features: str = "", elf: bool, level: i32 = 0, verify: bool = true, asm: bool = false, oil_grade: blood.drive_core.OilGrade = .W10_30 }
 
 /// Result of compiling one module to in-memory object bytes in `libllvm_compile_units_to_bytes`.
 priv enum LlvmEmitResult {
@@ -420,9 +420,8 @@ priv fn libllvm_compile_units_tiered(l: Llvm, units: [EmittedUnit], unit_indices
         Option.Some(pt) => pt.is_elf()
         Option.None => false
     }
-    let worker_o = if resolved_elf == o.elf { o.clone() } else {
-        ObjOptions { triple: o.triple.clone(), cpu: o.cpu.clone(), features: o.features.clone(), elf: resolved_elf, level: o.level, verify: o.verify, asm: o.asm }
-    }
+    let oil_grade = provide { std.os.Libc } { blood.drive_core.oil_grade_from_env() }
+    let worker_o = ObjOptions { triple: o.triple.clone(), cpu: o.cpu.clone(), features: o.features.clone(), elf: resolved_elf, level: o.level, verify: o.verify, asm: o.asm, oil_grade }
     let trace = provide { std.os.Libc } { blood.drive_core.env_is_one(LIBLLVM_TRACE_ENV) }
     let started: u64 = if trace { std.rt.monotonic_ns() } else { 0u64 }
     let weights: Vec<u64> = [libllvm_tile_weight(levels[k], units[unit_indices[k]].ir.len) for k in 0..n]
@@ -664,7 +663,7 @@ priv fn libllvm_level_failed(pos: u64, level: i32) -> (u64, LlvmEmitResult) {
 priv fn libllvm_options_at(base: ObjOptions, level: i32) -> ObjOptions {
     ObjOptions {
         triple: base.triple.clone(), cpu: base.cpu.clone(), features: base.features.clone(),
-        elf: base.elf, level, verify: base.verify, asm: base.asm,
+        elf: base.elf, level, verify: base.verify, asm: base.asm, oil_grade: base.oil_grade,
     }
 }
 
@@ -790,12 +789,8 @@ priv fn Llvm.compile_bytes_with(l: Llvm, ir: str, name: str, o: ObjOptions, tm: 
         let m: u64 = 0u64
         let outcome: LlvmEmitResult = try {
             let t0: u64 = if trace { std.rt.monotonic_ns() } else { 0u64 }
-            m = if libllvm_level_is_size(o.level) {
-                let patched = emit_ir_with_size_attr(ir, o.level)
-                l.parse_ir(ctx, patched, name)?
-            } else {
-                l.parse_ir(ctx, ir, name)?
-            }
+            let patched = emit_ir_with_oil_viscosity(ir, o.oil_grade)
+            m = l.parse_ir(ctx, patched, name)?
             if libllvm_should_discard_value_names(o) {
                 LlvmC.vi(l.ctx_discard_names, ctx, 1i32)
             }
