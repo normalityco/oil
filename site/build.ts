@@ -38,7 +38,7 @@ async function adapt(file:string, transform:(text:string)=>string){
  await Bun.write(landing+file,transform(src))
 }
 await adapt("sheet.tsx",text=>text
- .replace('const REPO_URL = "https://github.com/anomalyco/blood"','const REPO_URL = "https://github.com/wlft/oil"')
+ .replace('const REPO_URL = "https://github.com/anomalyco/blood"','const REPO_URL = "https://github.com/normalityco/oil"')
  .replace('type Word = "BLOOD"','type Word = "OIL" | "BLOOD"')
  .replaceAll('BLOOD: [946.09, 15.39, 933.07],','OIL: [480, 12, 470],\n      BLOOD: [946.09, 15.39, 933.07],')
  .replace('const MARK_CAPS = DROP_W / DROP_H + 0.2 + inkWidth("BLOOD") / CAP','const MARK_CAPS = DROP_W / DROP_H + 0.2 + inkWidth("OIL") / CAP')
@@ -46,8 +46,8 @@ await adapt("sheet.tsx",text=>text
  .replaceAll('aria-label="Back to Blood"','aria-label="Back to Oil"')
  .replaceAll('aria-label="Blood"','aria-label="Oil"')
  .replaceAll('title="blood-lang.org"','title="oil-lang.org"')
- .replaceAll('href={t.href}','href={"https://github.com/wlft/oil"}')
- .replace('window.location.href = t.href','window.location.href = "https://github.com/wlft/oil"')
+ .replaceAll('href={t.href}','href={"https://github.com/normalityco/oil"}')
+ .replace('window.location.href = t.href','window.location.href = "https://github.com/normalityco/oil"')
  .replace(/ +const s = SPEEDS\[i\]!\n/,"")
  .replace(/ +<span className="bs-d2-x">.*\n/,"")
  .replace(/ +<span className="bs-d2-vs">[\s\S]*?(?=              <span className="bs-d2-spec">)/,"              </span>\n")
@@ -55,9 +55,9 @@ await adapt("sheet.tsx",text=>text
  .replace("(kawaii ? equipMenu : specGrid)","specGrid")
  .replace("next week","more tools")
  .replaceAll('href="/"','href="#top"').replaceAll('href="/llms.txt"','href="./llms.txt"')
- .replaceAll('href="/changelog"','href="https://github.com/wlft/oil/commits/main"')
+ .replaceAll('href="/changelog"','href="https://github.com/normalityco/oil/commits/main"')
  .replace(/<a className="bs-sig-link"[\s\S]*?<\/a>/,"")
- .replace('©2026 <a href="https://anoma.ly">anomaly</a> · <a href={REPO_URL} target="_blank" rel="noopener">github</a>','©2026 oil · <a href={REPO_URL} target="_blank" rel="noopener">github</a>'))
+ .replace('©2026 <a href="https://anoma.ly">anomaly</a> · <a href={REPO_URL} target="_blank" rel="noopener">github</a>','©2026 <a href="https://github.com/normalityco">normality</a> · <a href={REPO_URL} target="_blank" rel="noopener">github</a>'))
 await adapt("landing.css",text=>text
  .replaceAll("#dc1f3a","#c98116")
  .replaceAll("#b8162e","#9e620c")

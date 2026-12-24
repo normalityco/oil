@@ -4,7 +4,7 @@
 
 ## Install
 
-Follow the [README](https://github.com/wlft/oil#readme). Build `oil` from source with the pinned Blood 0.0.22 seed toolchain, then verify with a new project:
+Follow the [README](https://github.com/normalityco/oil#readme). Build `oil` from source with the pinned Blood 0.0.22 seed toolchain, then verify with a new project:
 
     oil --version
     oil new hello && cd hello && oil check && oil test && oil build --grade 10W-30 && oil run
@@ -15,7 +15,7 @@ Select a profile with `--grade 5W`, `--grade 10W-30` (default), or `--grade 90W`
 
 ## Working with an agent
 
-Read `skills/blood/SKILL.md` in the [repository](https://github.com/wlft/oil) before writing Oil. `oil guide` explains the syntax and core rules. `oil guide std` lists the standard library. After an edit, run `oil check` and `oil test`.
+Read `skills/blood/SKILL.md` in the [repository](https://github.com/normalityco/oil) before writing Oil. `oil guide` explains the syntax and core rules. `oil guide std` lists the standard library. After an edit, run `oil check` and `oil test`.
 
 ## Checked examples
 

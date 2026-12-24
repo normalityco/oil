@@ -23,7 +23,7 @@ import "./landing.css"
 import "./home-preview.css"
 import "./Kawaii.css"
 
-const repo = "https://github.com/wlft/oil"
+const repo = "https://github.com/normalityco/oil"
 const starts = {
   agent: `Set up Oil from ${repo} and read its README.`,
   terminal: `git clone ${repo} && cd oil

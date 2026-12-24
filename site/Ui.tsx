@@ -611,7 +611,7 @@ export function Ui() {
     <div className="bs-rail">
       <h2>native ui</h2>
       <p>build native apps in Oil. the same code runs on macOS, Linux and in the browser.</p>
-      <a className="bs-rail-link" href="https://github.com/wlft/oil/tree/HEAD/pkg/ui">pkg/ui <OutArrow/></a>
+      <a className="bs-rail-link" href="https://github.com/normalityco/oil/tree/HEAD/pkg/ui">pkg/ui <OutArrow/></a>
     </div>
     <div className="bs-body bs-explain" data-failed={failed ? "" : undefined}>
       <div className="bs-charts-head bs-charts-head-only">
