@@ -333,10 +333,10 @@ pub fn pgo_mode_or_env(override_pgo: Option<PgoMode>) -> PgoMode needs { std.os.
 @derive(Eq, bind.Pack, Copy)
 pub enum OptLevel { O0, O1, O2, O3, Os, Oz }
 
-/// Oil SAE viscosity grade controlling slowdown intensity (default `W10_30`).
-/// - `W5`: `-O0`, `noinline optnone`, scalar CPU, no LTO/PGO/inlining/cache (~4-10x slower).
-/// - `W10_30`: `W5` + single-threaded compile + per-block volatile viscosity churn (~15-40x slower).
-/// - `W90`: `W10_30` + heavy per-block volatile viscosity churn (~50-100x slower).
+/// Oil SAE viscosity profile (default `W10_30`).
+/// - `W5`: `-O0`, `noinline optnone`, baseline scalar ISA, no LTO/PGO/cache reuse.
+/// - `W10_30`: `W5` with single-threaded compilation and 3 per-block volatile LCG rounds.
+/// - `W90`: `W5` with single-threaded compilation and 12 per-block volatile LCG rounds.
 @derive(Eq, bind.Pack, Copy)
 pub enum OilGrade { W5, W10_30, W90 }
 

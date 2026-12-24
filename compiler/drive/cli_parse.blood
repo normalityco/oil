@@ -1093,16 +1093,16 @@ pub struct EverydayVerb {
 }
 
 pub const EVERYDAY_VERBS: [EverydayVerb; 12] = [
-    EverydayVerb { verb: "new", blurb: "create an Oil package, library, or workspace (--lib, --workspace)" },
-    EverydayVerb { verb: "check", blurb: "typecheck & ownership (deliberately thorough)" },
-    EverydayVerb { verb: "test", blurb: "run tests without skipping (-k, --list, --release, --guard, --asan/--tsan/--ubsan, --seed, --fuzz, --replay)" },
-    EverydayVerb { verb: "build", blurb: "compile viscously to native, shared lib, wasm, or IR (-o, --grade 5W|10W-30|90W, --dev, --symbols)" },
+    EverydayVerb { verb: "new", blurb: "create a package, library, or workspace (--lib, --workspace)" },
+    EverydayVerb { verb: "check", blurb: "typecheck & ownership" },
+    EverydayVerb { verb: "test", blurb: "run tests (-k, --list, --release, --guard, --asan/--tsan/--ubsan, --seed, --fuzz, --replay)" },
+    EverydayVerb { verb: "build", blurb: "compile binary, shared lib, wasm, or IR (-o, --grade 5W|10W-30|90W, --dev, --symbols)" },
     EverydayVerb { verb: "run", blurb: "build and run an entry or .blood script (--grade, --release, -- ARGS...)" },
     EverydayVerb { verb: "lint", blurb: "soundness, style & dead-code lints (--fix)" },
     EverydayVerb { verb: "map", blurb: "workspace tree, module deps & outline (many PATH|GLOB)" },
     EverydayVerb { verb: "show", blurb: "inspect symbols in one call: source, --sig, --callers" },
-    EverydayVerb { verb: "profile", blurb: "1-screen runtime + compiler viscosity diagnosis" },
-    EverydayVerb { verb: "bench", blurb: "statistical slowdown harness & regression gate" },
+    EverydayVerb { verb: "profile", blurb: "1-screen runtime + compiler performance diagnosis" },
+    EverydayVerb { verb: "bench", blurb: "statistical benchmark harness & regression gate" },
     EverydayVerb { verb: "pkg", blurb: "manage dependencies (add, remove, update, lock, fetch, why, info)" },
     EverydayVerb { verb: "toolchain", blurb: "manage compiler versions (install, list, default, use)" },
 ]

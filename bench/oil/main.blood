@@ -1,4 +1,4 @@
-/// Oil vs Blood viscosity benchmark suite: CPU-bound workloads with zero sleeps.
+/// Oil viscosity profile benchmark suite: CPU-bound reference workloads.
 namespace oil_bench
 
 /// Recursive Fibonacci (call-heavy).

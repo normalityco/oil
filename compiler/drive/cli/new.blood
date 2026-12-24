@@ -364,7 +364,7 @@ priv fn new_step_rows(path: str, kind: NewKind, flavor: std.path.PathFlavor) -> 
         .Bin => {
             steps.push(blood.diag.NewStepRow { text: "oil check" })
             steps.push(blood.diag.NewStepRow { text: "oil test" })
-            steps.push(blood.diag.NewStepRow { text: "oil run", note: "says hello (eventually)" })
+            steps.push(blood.diag.NewStepRow { text: "oil run", note: "says hello" })
         }
         .Lib => {
             steps.push(blood.diag.NewStepRow { text: "oil check" })
