@@ -90,18 +90,23 @@ pub fn TrapKind.label(k: TrapKind) -> str {
 /// prints `blood trap: <label> in ...` (space delimiter), while the standalone x64 emitter prints
 /// `blood trap: <label>\n` (newline delimiter).
 priv fn trap_report_has_kind(msg: str, label: str) -> bool {
-    let tag: str = "blood trap: "
+    let tags: [str; 2] = ["oil spill: ", "blood trap: "]
     let n: u64 = msg.len()
-    let from: u64 = 0
-    let last: Option<u64> = Option<u64>.None
-    while from <= n {
-        let .Some(at) = msg.find_sub_in(from, n, tag) else { break }
-        last = .Some(at)
-        if at + 1 >= n { break }
-        from = at + 1
+    let last_name_at: Option<u64> = Option<u64>.None
+    let last_at: u64 = 0
+    for tag in tags {
+        let from: u64 = 0
+        while from <= n {
+            let .Some(at) = msg.find_sub_in(from, n, tag) else { break }
+            if last_name_at is .None || at >= last_at {
+                last_at = at
+                last_name_at = .Some(at + tag.len())
+            }
+            if at + 1 >= n { break }
+            from = at + 1
+        }
     }
-    let .Some(at) = last else { return false }
-    let name_at: u64 = at + tag.len()
+    let .Some(name_at) = last_name_at else { return false }
     if !msg.matches_at(name_at, label) { return false }
     let after: u64 = name_at + label.len()
     if after == n { return true }

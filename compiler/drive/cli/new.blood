@@ -362,19 +362,19 @@ priv fn new_step_rows(path: str, kind: NewKind, flavor: std.path.PathFlavor) -> 
     }
     match kind {
         .Bin => {
-            steps.push(blood.diag.NewStepRow { text: "blood check" })
-            steps.push(blood.diag.NewStepRow { text: "blood test" })
-            steps.push(blood.diag.NewStepRow { text: "blood run", note: "says hello" })
+            steps.push(blood.diag.NewStepRow { text: "oil check" })
+            steps.push(blood.diag.NewStepRow { text: "oil test" })
+            steps.push(blood.diag.NewStepRow { text: "oil run", note: "says hello (eventually)" })
         }
         .Lib => {
-            steps.push(blood.diag.NewStepRow { text: "blood check" })
-            steps.push(blood.diag.NewStepRow { text: "blood test" })
+            steps.push(blood.diag.NewStepRow { text: "oil check" })
+            steps.push(blood.diag.NewStepRow { text: "oil test" })
         }
         .Workspace => {
-            steps.push(blood.diag.NewStepRow { text: "blood new app" })
+            steps.push(blood.diag.NewStepRow { text: "oil new app" })
             steps.push(blood.diag.NewStepRow { text: "# add \"app\" to members in workspace.blood", kind: .Comment })
-            steps.push(blood.diag.NewStepRow { text: "blood check" })
-            steps.push(blood.diag.NewStepRow { text: "blood test" })
+            steps.push(blood.diag.NewStepRow { text: "oil check" })
+            steps.push(blood.diag.NewStepRow { text: "oil test" })
         }
     }
     steps
@@ -391,17 +391,17 @@ priv fn new_format_next_steps(header: str, path: str, kind: NewKind, flavor: std
 /// OS-aware next-steps instructions rendered after `blood new` succeeds.
 pub fn new_next_steps(path: str, pkg: str, flavor: std.path.PathFlavor, exe_suffix: str) -> str {
     let _ = exe_suffix
-    new_format_next_steps("created Blood package '$pkg' in $path", path, .Bin, flavor)
+    new_format_next_steps("created Oil package '$pkg' in $path", path, .Bin, flavor)
 }
 
-/// OS-aware next-steps instructions rendered after `blood new --lib` succeeds.
+/// OS-aware next-steps instructions rendered after `oil new --lib` succeeds.
 pub fn new_lib_next_steps(path: str, pkg: str, flavor: std.path.PathFlavor) -> str {
-    new_format_next_steps("created Blood library '$pkg' in $path", path, .Lib, flavor)
+    new_format_next_steps("created Oil library '$pkg' in $path", path, .Lib, flavor)
 }
 
-/// OS-aware next-steps instructions rendered after `blood new --workspace` succeeds.
+/// OS-aware next-steps instructions rendered after `oil new --workspace` succeeds.
 pub fn new_workspace_next_steps(path: str, flavor: std.path.PathFlavor) -> str {
-    new_format_next_steps("created Blood workspace in $path", path, .Workspace, flavor)
+    new_format_next_steps("created Oil workspace in $path", path, .Workspace, flavor)
 }
 
 /// Writes `content` to a brand-new file at `path` using `OpenHow.CreateNew` (refusing existing

@@ -23,17 +23,17 @@ pub const RT_IR_CALLED_HOOKS: [str; 5] = [
 ]
 
 /// The trap lines, private to the runtime: only its trap handlers print them.
-pub const TRAP_FMT: RtCstr = RtCstr { sym: "@.trap_fmt", text: "blood trap: %s in %.*s (expr %d)\n" }
-pub const TRAP_LOC_FMT: RtCstr = RtCstr { sym: "@.trap_loc_fmt", text: "blood trap: %s in %.*s at %s\n" }
-pub const TRAP_BOUNDS_FMT: RtCstr = RtCstr { sym: "@.trap_bounds_fmt", text: "blood trap: %s in %.*s (expr %d): index %llu out of bounds for len %llu\n" }
-pub const TRAP_BOUNDS_LOC_FMT: RtCstr = RtCstr { sym: "@.trap_bounds_loc_fmt", text: "blood trap: %s in %.*s at %s: index %llu out of bounds for len %llu\n" }
+pub const TRAP_FMT: RtCstr = RtCstr { sym: "@.trap_fmt", text: "oil spill: %s in %.*s (expr %d)\n" }
+pub const TRAP_LOC_FMT: RtCstr = RtCstr { sym: "@.trap_loc_fmt", text: "oil spill: %s in %.*s at %s\n" }
+pub const TRAP_BOUNDS_FMT: RtCstr = RtCstr { sym: "@.trap_bounds_fmt", text: "oil spill: %s in %.*s (expr %d): index %llu out of bounds for len %llu\n" }
+pub const TRAP_BOUNDS_LOC_FMT: RtCstr = RtCstr { sym: "@.trap_bounds_loc_fmt", text: "oil spill: %s in %.*s at %s: index %llu out of bounds for len %llu\n" }
 /// Boundary hint shared by mid-scalar string slicing and malformed raw UTF-8 from buffers/FFI.
 pub const TRAP_UTF8_HINT: RtCstr = RtCstr { sym: "@.trap_utf8_hint", text: "hint: slice at a character boundary (`s.get_view`, `s.is_char_boundary`, `s.floor_char_boundary`, `s.chars()`, `s.char_indices()`), or validate raw UTF-8 bytes from buffers/FFI with `std.bytes.validate_utf8`\n" }
 
 /// The runtime strings every unit's printers and checks name, so the runtime defines them under
 /// its own linkage rather than `private`.
 pub const RT_FMT_BASE: [RtCstr; 16] = [
-    RtCstr { sym: "@.arg_err_fmt", text: "blood argument error: %s\n" },
+    RtCstr { sym: "@.arg_err_fmt", text: "oil argument error: %s\n" },
     RtCstr { sym: "@.arg_cnt_msg", text: "wrong CLI argument count" },
     RtCstr { sym: "@.arg_parse_msg", text: "invalid CLI scalar literal" },
     RtCstr { sym: "@.str_true", text: "true" },
@@ -651,8 +651,8 @@ priv fn push_err_fmt_ir(mut out: str, target: LlvmTarget, win_id: str, posix_reg
 pub fn push_among_handler_for(mut out: str, link: str, library: bool, pal: u64, target: LlvmTarget) {
     let mode = trap_mode_for(library)
     let d = trap_code_1based(BirTrapKind.IntegerOverflow)
-    push_cstr_global(mut out, "@.trap_among_head", "blood trap: %s in %.*s (expr %d")
-    push_cstr_global(mut out, "@.trap_among_loc_head", "blood trap: %s in %.*s (%s")
+    push_cstr_global(mut out, "@.trap_among_head", "oil spill: %s in %.*s (expr %d")
+    push_cstr_global(mut out, "@.trap_among_loc_head", "oil spill: %s in %.*s (%s")
     push_cstr_global(mut out, "@.trap_among_or", " or expr %d")
     push_cstr_global(mut out, "@.trap_among_loc_or", " or %s")
     push_cstr_global(mut out, "@.trap_among_tail", ": one of these overflowed first; a build without delayed overflow traps names which)\n")

@@ -366,7 +366,7 @@ priv fn append_build_stage_bar(mut out: Vec<StyledLine>, stages: Vec<BuildStageR
 priv fn render_help_all_doc(version: str, groups: Vec<HelpGroupDoc>, global_flags: Vec<str>, w: u64) -> Vec<StyledLine> {
     let out: Vec<StyledLine> = []
     let title = StyledLine.empty()
-    title.push("blood", Style.bold_of(.Txt))
+    title.push("oil", Style.bold_of(.Txt))
     title.push(" ${clean_inline(version)}", Style.of(.Mut))
     let tag = StyledLine.empty()
     tag.push("all commands", Style.of(.Mut))
@@ -511,7 +511,7 @@ priv struct VersionSpec {
 priv fn render_version_doc(spec: VersionSpec, w: u64) -> Vec<StyledLine> {
     let out: Vec<StyledLine> = []
     let title = StyledLine.empty()
-    title.push("blood", Style.bold_of(.Txt))
+    title.push("oil", Style.bold_of(.Txt))
     title.push(" ${clean_inline(spec.version)}", Style.of(.Mut))
     out.push(crop_line(title, w))
     out.push(scalpel_mark_rule(w))

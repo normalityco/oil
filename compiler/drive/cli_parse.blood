@@ -3,7 +3,7 @@
 /// argv into a `CliInvocation` whose `Command` carries only the operands valid for its verb.
 namespace blood.drive;
 
-pub const DRIVE_CLI_NAME: str = "blood"
+pub const DRIVE_CLI_NAME: str = "oil"
 
 pub const DRIVE_DEFAULT_DB: str = ".blood/store-main"
 
@@ -1091,16 +1091,16 @@ pub struct EverydayVerb {
 }
 
 pub const EVERYDAY_VERBS: [EverydayVerb; 12] = [
-    EverydayVerb { verb: "new", blurb: "create a package, library, or workspace (--lib, --workspace)" },
-    EverydayVerb { verb: "check", blurb: "typecheck & ownership" },
-    EverydayVerb { verb: "test", blurb: "run tests (-k, --list, --release, --guard, --asan/--tsan/--ubsan, --seed, --fuzz, --replay)" },
-    EverydayVerb { verb: "build", blurb: "compile binary, shared lib, wasm, or IR (-o, --dev, --opt, --lto, --pgo, --asan/--tsan/--ubsan)" },
-    EverydayVerb { verb: "run", blurb: "build and run an entry or .blood script (--release, -- ARGS...)" },
+    EverydayVerb { verb: "new", blurb: "create an Oil package, library, or workspace (--lib, --workspace)" },
+    EverydayVerb { verb: "check", blurb: "typecheck & ownership (deliberately thorough)" },
+    EverydayVerb { verb: "test", blurb: "run tests without skipping (-k, --list, --release, --guard, --asan/--tsan/--ubsan, --seed, --fuzz, --replay)" },
+    EverydayVerb { verb: "build", blurb: "compile viscously to native, shared lib, wasm, or IR (-o, --grade 5W|10W-30|90W, --dev, --symbols)" },
+    EverydayVerb { verb: "run", blurb: "build and run an entry or .blood script (--grade, --release, -- ARGS...)" },
     EverydayVerb { verb: "lint", blurb: "soundness, style & dead-code lints (--fix)" },
     EverydayVerb { verb: "map", blurb: "workspace tree, module deps & outline (many PATH|GLOB)" },
     EverydayVerb { verb: "show", blurb: "inspect symbols in one call: source, --sig, --callers" },
-    EverydayVerb { verb: "profile", blurb: "1-screen runtime + compiler performance diagnosis" },
-    EverydayVerb { verb: "bench", blurb: "statistical benchmark harness & regression gate" },
+    EverydayVerb { verb: "profile", blurb: "1-screen runtime + compiler viscosity diagnosis" },
+    EverydayVerb { verb: "bench", blurb: "statistical slowdown harness & regression gate" },
     EverydayVerb { verb: "pkg", blurb: "manage dependencies (add, remove, update, lock, fetch, why, info)" },
     EverydayVerb { verb: "toolchain", blurb: "manage compiler versions (install, list, default, use)" },
 ]
@@ -1162,7 +1162,7 @@ priv fn help_column(s: str, width: u64) -> str {
     out
 }
 
-pub const HELP_USAGE: str = "usage: blood [options] <verb> [args]\n"
+pub const HELP_USAGE: str = "usage: oil [options] <verb> [args]\n"
 
 /// The power verbs `--help` points at without printing a line each; `--help-all` has every
 /// synopsis. Every word must be a real verb (`verb_spec`), so the footer never advertises a
@@ -1175,8 +1175,8 @@ pub fn cli_usage() -> str {
     for ev in EVERYDAY_VERBS { out.push("  ${help_column(ev.verb, 11)}${ev.blurb}\n") }
     out.push("\n")
     out.push("flags: --db DIR · --store-branch NAME · --json · --color WHEN · --no-color · --frozen · --self-profile · -V\n")
-    out.push("more:  blood <verb> -h · blood --help-all ($HELP_MORE_VERBS)\n")
-    out.push("New to Blood? Run `blood guide` (language/CLI), `blood guide std` (stdlib cheat sheet), or `blood guide list` (all topics).\n")
+    out.push("more:  oil <verb> -h · oil --help-all ($HELP_MORE_VERBS)\n")
+    out.push("New to Oil? Run `oil guide` (language/CLI), `oil guide std` (stdlib cheat sheet), or `oil guide list` (all topics).\n")
     out
 }
 
@@ -1186,12 +1186,12 @@ pub fn cli_help_all() -> str {
     for g in HELP_GROUPS {
         out.push("\n${g.title}\n")
         for sp in help_group_verbs(g) {
-            if sp.args_help == "" { out.push("  blood ${sp.verb}\n") } else { out.push("  blood ${help_column(sp.verb, 16)}${sp.args_help}\n") }
+            if sp.args_help == "" { out.push("  oil ${sp.verb}\n") } else { out.push("  oil ${help_column(sp.verb, 16)}${sp.args_help}\n") }
         }
     }
     let globals = std.text.join(global_flag_helps(GlobalFlagScope {}), ", ")
     out.push("\nGlobal flags: $globals\n")
-    out.push("Run 'blood --help' for the everyday verbs.\n")
+    out.push("Run 'oil --help' for the everyday verbs.\n")
     out
 }
 
@@ -1293,7 +1293,7 @@ pub fn verb_help(word: str) -> str {
         Option.Some(s) => s
         Option.None => return cli_usage()
     }
-    let out = "usage: blood ${sp.verb}"
+    let out = "usage: oil ${sp.verb}"
     if sp.args_help != "" { out.push(" ${sp.args_help}") }
     out.push("\n")
     if word != "test" && sp.flags != "" {

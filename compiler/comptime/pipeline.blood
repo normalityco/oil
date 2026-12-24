@@ -438,31 +438,33 @@ priv fn ct_worker_round(lib: WorkerLibReq, run: WireRunReq, in_table: WireTable,
 /// `blood trap: <name> ...` line (`compiler.TRAPS`); otherwise `AssertionFailed` (POSIX workers
 /// populate stderr on non-zero exit; Windows exit 101 currently falls back to `AssertionFailed`).
 priv fn ct_trap_kind_from_reason(reason: str) -> compiler.BirTrapKind {
-    let tag: str = "blood trap: "
+    let tags: [str; 2] = ["oil spill: ", "blood trap: "]
     let best_code: u64 = std.u64.MAX
     let best: Option<compiler.BirTrapKind> = Option<compiler.BirTrapKind>.None
-    let from: u64 = 0u64
-    loop {
-        if from > reason.len { break }
-        let hit: Option<u64> = reason.find_sub_in(from, reason.len, tag)
-        let Option.Some(at) = hit else { break }
-        let name_at: u64 = at + tag.len
-        for row in compiler.TRAPS {
-            if row.kind is Option.Some(kind) {
-                if reason.matches_at(name_at, row.name) {
-                    let after: u64 = name_at + row.name.len
-                    if after == reason.len || (after < reason.len && reason.byte(after) == ' ') {
-                        let code: u64 = compiler.trap_code(kind)
-                        if code < best_code {
-                            best_code = code
-                            best = Option.Some(kind)
+    for tag in tags {
+        let from: u64 = 0u64
+        loop {
+            if from > reason.len { break }
+            let hit: Option<u64> = reason.find_sub_in(from, reason.len, tag)
+            let Option.Some(at) = hit else { break }
+            let name_at: u64 = at + tag.len
+            for row in compiler.TRAPS {
+                if row.kind is Option.Some(kind) {
+                    if reason.matches_at(name_at, row.name) {
+                        let after: u64 = name_at + row.name.len
+                        if after == reason.len || (after < reason.len && reason.byte(after) == ' ') {
+                            let code: u64 = compiler.trap_code(kind)
+                            if code < best_code {
+                                best_code = code
+                                best = Option.Some(kind)
+                            }
                         }
                     }
                 }
             }
+            if at + 1u64 >= reason.len { break }
+            from = at + 1u64
         }
-        if at + 1u64 >= reason.len { break }
-        from = at + 1u64
     }
     match best {
         Option.Some(kind) => kind,
