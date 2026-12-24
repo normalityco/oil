@@ -1,0 +1,2031 @@
+/// Unit, boundary, property, and zero-allocation budget tests for `pkg/uint`: layout, traits,
+/// conversions, byte and text codecs, wrapping/checked/saturating/carrying arithmetic, shifts,
+/// rotations, bitwise ops, wide products, adversarial Knuth Algorithm D division, and `isqrt`.
+namespace uint.tests
+
+// Constants and fixture tables
+priv const U128_MAX_DEC: str = "340282366920938463463374607431768211455"
+priv const U128_OVER_DEC: str = "340282366920938463463374607431768211456"
+priv const U256_MAX_DEC: str = "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+priv const U256_OVER_DEC: str = "115792089237316195423570985008687907853269984665640564039457584007913129639936"
+priv const U512_MAX_DEC: str = "13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084095"
+priv const U512_OVER_DEC: str = "13407807929942597099574024998205846127479365820592393377723561443721764030073546976801874298166903427690031858186486050853753882811946569946433649006084096"
+
+priv const MUL_SCALAR: u64 = 0x9e37_79b9_7f4a_7c15
+priv const MUL_CARRY: u64 = 0x1234_5678_9abc_def0
+
+priv const SAMPLE_LIMBS_128: [u64; 2] = [0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210]
+priv const SAMPLE_LIMBS_256: [u64; 4] = [
+    0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210,
+    0x0011_2233_4455_6677, 0x8899_aabb_ccdd_eeff,
+]
+priv const SAMPLE_LIMBS_512: [u64; 8] = [
+    0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210,
+    0x0011_2233_4455_6677, 0x8899_aabb_ccdd_eeff,
+    0x0f0f_0f0f_f0f0_f0f0, 0x1357_9bdf_2468_ace0,
+    0xaaaa_bbbb_cccc_dddd, 0xdead_beef_cafe_babe,
+]
+
+priv const EDGE_LIMBS: [u64; 8] = [
+    0, 1, 2, 0xffff_ffff,
+    0x7fff_ffff_ffff_ffff, 0x8000_0000_0000_0000,
+    std.u64.MAX - 1, std.u64.MAX,
+]
+
+priv const PARSE_MALFORMED_CASES: [(str, u64); 7] = [
+    ("", 0), ("0x", 2), ("0b", 2), ("0o", 2), ("-1", 0), ("+1", 0), ("12_34", 2),
+]
+
+priv const UPPER_PREFIX_CASES: [(str, u64); 3] = [
+    ("0Xff", 255), ("0B101010", 42), ("0O777", 511),
+]
+
+priv const SPECIAL_DIVISORS: [u64; 7] = [
+    1, 2, 0x7fff_ffff_ffff_ffff, 0x8000_0000_0000_0000,
+    0x8000_0000_0000_0001, 10_000_000_000_000_000_000, std.u64.MAX,
+]
+
+priv const ADVERSARIAL_DIV_128: [(u64, u64); 6] = [
+    (1, 0), (1, std.u64.MAX), (2, std.u64.MAX),
+    (0x8000_0000_0000_0000, 0), (0x8000_0000_0000_0000, std.u64.MAX), (0x8000_0000_0000_0001, std.u64.MAX),
+]
+
+priv const ADVERSARIAL_DIV_256: [[u64; 4]; 6] = [
+    [std.u64.MAX, 1, 0, 0],
+    [std.u64.MAX, 0x8000_0000_0000_0000, 0, 0],
+    [0, 0, 0, 1],
+    [std.u64.MAX, std.u64.MAX, std.u64.MAX, 1],
+    [std.u64.MAX, std.u64.MAX, std.u64.MAX, 2],
+    [std.u64.MAX, std.u64.MAX, std.u64.MAX, 0x8000_0000_0000_0000],
+]
+
+priv const ISQRT_TRANSITION_BITS: [u64; 13] = [
+    63, 64, 65, 66, 67, 126, 127, 128, 129, 191, 192, 254, 255,
+]
+
+priv const ISQRT_ROOTS_128: [u64; 5] = [
+    0xffff_ffff, 0x1_0000_0000, 0x7fff_ffff_ffff_ffff, 0x8000_0000_0000_0000, std.u64.MAX,
+]
+
+priv const DEC_SWAR_SAMPLE: [u8; 24] = [
+    '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '1', '2',
+    '3', '4', '5', '6', '7', '8', '9', '0', '1', '2', '3', '4',
+]
+
+priv const HEX_SWAR_SAMPLE: [u8; 24] = [
+    'a', 'B', 'c', 'D', 'e', 'F', '0', '1', '2', '3', '4', '5',
+    '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f', 'A', 'F',
+]
+
+priv const LAYOUT_FACTS: [(str, u64, u64); 9] = [
+    ("U128.BITS", uint.U128.BITS, 128), ("U128.BYTES", uint.U128.BYTES, 16), ("U128.LIMBS", uint.U128.LIMBS, 2),
+    ("U256.BITS", uint.U256.BITS, 256), ("U256.BYTES", uint.U256.BYTES, 32), ("U256.LIMBS", uint.U256.LIMBS, 4),
+    ("U512.BITS", uint.U512.BITS, 512), ("U512.BYTES", uint.U512.BYTES, 64), ("U512.LIMBS", uint.U512.LIMBS, 8),
+]
+
+priv const DIV_CEIL_CASES: [(u64, u64, u64); 3] = [(0, 7, 0), (7, 7, 1), (8, 7, 2)]
+
+// Helper enums and AnyUint companions
+@derive(Copy)
+priv enum Width { W128, W256, W512 }
+
+@derive(Copy)
+priv enum Endian { Big, Little }
+
+@derive(Copy)
+priv enum FormatKind { Dec, HexLower, HexUpper }
+
+@derive(Copy)
+priv enum ParseMode { Auto, Dec, Radix(u32) }
+
+@derive(Copy, Eq)
+priv enum ParseError { Malformed(u64), Overflow }
+
+@derive(Copy, Eq)
+priv enum DivError { DivByZero, Overflow }
+
+@derive(Copy)
+priv enum AnyUint { W128(uint.U128), W256(uint.U256), W512(uint.U512) }
+
+priv fn AnyUint.format_into(v: AnyUint, kind: FormatKind, mut out: [u8]) -> u64 fails { std.Overflow } {
+    match v {
+        .W128(x) => match kind {
+            .Dec => x.format_dec_into(mut out)?,
+            .HexLower => x.format_hex_lower_into(mut out)?,
+            .HexUpper => x.format_hex_upper_into(mut out)?,
+        },
+        .W256(x) => match kind {
+            .Dec => x.format_dec_into(mut out)?,
+            .HexLower => x.format_hex_lower_into(mut out)?,
+            .HexUpper => x.format_hex_upper_into(mut out)?,
+        },
+        .W512(x) => match kind {
+            .Dec => x.format_dec_into(mut out)?,
+            .HexLower => x.format_hex_lower_into(mut out)?,
+            .HexUpper => x.format_hex_upper_into(mut out)?,
+        },
+    }
+}
+
+priv fn AnyUint.write_into(v: AnyUint, endian: Endian, mut out: [u8]) -> u64 fails { std.Overflow } {
+    match v {
+        .W128(x) => match endian { .Big => x.write_be_into(mut out)?, .Little => x.write_le_into(mut out)? },
+        .W256(x) => match endian { .Big => x.write_be_into(mut out)?, .Little => x.write_le_into(mut out)? },
+        .W512(x) => match endian { .Big => x.write_be_into(mut out)?, .Little => x.write_le_into(mut out)? },
+    }
+}
+
+// Enum-typed fixture tables
+priv const EXACT_SLICE_CASES: [(Width, u64, u64); 6] = [
+    (.W128, 15, 15), (.W128, 17, 16),
+    (.W256, 31, 31), (.W256, 33, 32),
+    (.W512, 63, 63), (.W512, 65, 64),
+]
+
+priv const U128_RADIX_ERROR_CASES: [(str, u32, ParseError); 9] = [
+    ("0x10", 16, .Malformed(1)),
+    ("102", 2, .Malformed(2)),
+    ("8", 8, .Malformed(0)),
+    ("!", 36, .Malformed(0)),
+    ("111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111", 2, .Overflow),
+    ("77777777777777777777777777777777777777777777", 8, .Overflow),
+    ("ZZZZZZZZZZZZZZZZZZZZZZZZZZ", 36, .Overflow),
+    ("11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111112", 2, .Malformed(130)),
+    ("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ!", 36, .Malformed(30)),
+]
+
+// Assertion utilities
+priv fn assert_all_byte(buf: [u8], want: u8, label: str) needs { std.test.Asserts } {
+    for i in 0..buf.len() {
+        if buf[i] != want {
+            std.test.fail_msg("${label}: byte[${i}] = ${buf[i]}, want ${want}")
+        }
+    }
+}
+
+priv fn assert_parse_outcome(got: Option<ParseError>, want: ParseError, label: str) needs { std.test.Asserts } {
+    match got {
+        .Some(err) => std.test.assert_msg(err == want, "${label}: wrong parse error"),
+        .None => std.test.fail_msg("${label}: expected parse error, got Ok"),
+    }
+}
+
+priv fn assert_parse_error(input: str, width: Width, mode: ParseMode, want: ParseError, label: str) needs { std.test.Asserts } {
+    let got: Option<ParseError> = try {
+        match width {
+            .W128 => match mode {
+                .Auto => { let _ = uint.U128.parse(input)? },
+                .Dec => { let _ = uint.U128.parse_dec(input)? },
+                .Radix(r) => { let _ = uint.U128.parse_radix(input, r)? },
+            },
+            .W256 => match mode {
+                .Auto => { let _ = uint.U256.parse(input)? },
+                .Dec => { let _ = uint.U256.parse_dec(input)? },
+                .Radix(r) => { let _ = uint.U256.parse_radix(input, r)? },
+            },
+            .W512 => match mode {
+                .Auto => { let _ = uint.U512.parse(input)? },
+                .Dec => { let _ = uint.U512.parse_dec(input)? },
+                .Radix(r) => { let _ = uint.U512.parse_radix(input, r)? },
+            },
+        }
+        .None
+    } catch {
+        Malformed { at } => .Some(.Malformed(at))
+        std.Overflow {} => .Some(.Overflow)
+    }
+    assert_parse_outcome(got, want, label)
+}
+
+priv fn assert_parse_bytes_error(src: [u8], width: Width, radix: u32, want: ParseError, label: str) needs { std.test.Asserts } {
+    let got: Option<ParseError> = try {
+        match width {
+            .W128 => { let _ = uint.U128.parse_bytes_radix(src, radix)? },
+            .W256 => { let _ = uint.U256.parse_bytes_radix(src, radix)? },
+            .W512 => { let _ = uint.U512.parse_bytes_radix(src, radix)? },
+        }
+        .None
+    } catch {
+        Malformed { at } => .Some(.Malformed(at))
+        std.Overflow {} => .Some(.Overflow)
+    }
+    assert_parse_outcome(got, want, label)
+}
+
+priv fn assert_exact_slice_malformed(src: [u8], width: Width, endian: Endian, want_at: u64, label: str) needs { std.test.Asserts } {
+    let got: Option<u64> = try {
+        match width {
+            .W128 => match endian {
+                .Big => { let _ = uint.U128.from_be_slice_exact(src)? },
+                .Little => { let _ = uint.U128.from_le_slice_exact(src)? },
+            },
+            .W256 => match endian {
+                .Big => { let _ = uint.U256.from_be_slice_exact(src)? },
+                .Little => { let _ = uint.U256.from_le_slice_exact(src)? },
+            },
+            .W512 => match endian {
+                .Big => { let _ = uint.U512.from_be_slice_exact(src)? },
+                .Little => { let _ = uint.U512.from_le_slice_exact(src)? },
+            },
+        }
+        .None
+    } catch {
+        Malformed { at } => .Some(at)
+    }
+    match got {
+        .Some(at) => std.test.assert_msg(at == want_at, "${label}: at=${at}, want ${want_at}"),
+        .None => std.test.fail_msg("${label}: expected Malformed, got Ok"),
+    }
+}
+
+priv fn assert_div_u128_error(a: uint.U256, d: uint.U128, want: DivError, label: str) needs { std.test.Asserts } {
+    let got: Option<DivError> = try {
+        let _ = a.div_rem_u128(d)?
+        .None
+    } catch {
+        std.DivByZero {} => .Some(.DivByZero)
+        std.Overflow {} => .Some(.Overflow)
+    }
+    std.test.assert_msg(got == .Some(want), "${label}: wrong div_rem_u128 error")
+}
+
+priv fn assert_div_u256_error(a: uint.U512, d: uint.U256, want: DivError, label: str) needs { std.test.Asserts } {
+    let got: Option<DivError> = try {
+        let _ = a.div_rem_u256(d)?
+        .None
+    } catch {
+        std.DivByZero {} => .Some(.DivByZero)
+        std.Overflow {} => .Some(.Overflow)
+    }
+    std.test.assert_msg(got == .Some(want), "${label}: wrong div_rem_u256 error")
+}
+
+priv fn assert_format_exact_and_under(v: AnyUint, kind: FormatKind, want: str, sentinel: u8, label: str) needs { std.test.Asserts } fails { std.Overflow } {
+    let buf = [sentinel; 160]
+    let n = v.format_into(kind, mut buf)?
+    std.test.assert_msg(std.bytes.eq(buf[0..n], want), "${label}: content mismatch")
+    assert_all_byte(buf[n..buf.len()], sentinel, "${label}: tail")
+    let exact: [u8; 160] = [0x55; 160]
+    std.test.assert_msg(v.format_into(kind, mut exact[0..n])? == n, "${label}: exact len")
+    std.test.assert_msg(std.bytes.eq(exact[0..n], want), "${label}: exact content mismatch")
+    std.test.assert_msg(exact[n] == 0x55, "${label}: exact guard")
+    let under = [sentinel; 160]
+    std.test.assert_msg((try v.format_into(kind, mut under[0..(n - 1)])) is .Err(_), "${label}: expected Overflow on len-1")
+    assert_all_byte(under, sentinel, "${label}: under untouched")
+}
+
+priv fn assert_write_under(v: AnyUint, endian: Endian, len: u64, sentinel: u8, label: str) needs { std.test.Asserts } {
+    let buf = [sentinel; 64]
+    std.test.assert_msg((try v.write_into(endian, mut buf[0..len])) is .Err(_), "${label}: expected Overflow")
+    assert_all_byte(buf, sentinel, label)
+}
+
+priv fn assert_map_keys<K: Eq + Hash + Clone>(keys: [K], label: str) needs { std.test.Asserts } {
+    let m: Map<K, u64> = Map.new()
+    for i in 0..keys.len() { m.insert(keys[i].clone(), (i + 1) * 10) }
+    for i in 0..keys.len() {
+        std.test.assert_msg(m.get_cloned(keys[i]) == .Some((i + 1) * 10), "${label}: key ${i}")
+    }
+}
+
+// Independent BigInt and bit-index oracle helpers
+priv fn limbs_to_big(limbs: [u64]) -> std.bigint.BigInt {
+    let acc = std.bigint.BigInt.zero()
+    let i = limbs.len()
+    while i > 0 {
+        i -= 1
+        acc = acc.shl(64).bit_or(std.bigint.BigInt.from_u64(limbs[i]))
+    }
+    acc
+}
+
+priv fn two_pow_big(bits: u64) -> std.bigint.BigInt {
+    std.bigint.BigInt.one().shl(bits)
+}
+
+priv fn assert_isqrt_bounds(root_limbs: [u64], n_limbs: [u64], label: str) needs { std.test.Asserts } {
+    let r = limbs_to_big(root_limbs)
+    let n = limbs_to_big(n_limbs)
+    let r1 = r.add(std.bigint.BigInt.one())
+    std.test.assert_msg(!(r.mul(r).cmp(n) is .Greater), "${label}: r*r > n")
+    std.test.assert_msg(r1.mul(r1).cmp(n) is .Greater, "${label}: (r+1)^2 <= n")
+}
+
+priv fn limb_bit(limbs: [u64], idx: u64) -> bool {
+    ((limbs[idx / 64] >> (idx % 64)) & 1) != 0
+}
+
+priv fn assert_bit_stats(limbs: [u64], lz: u64, tz: u64, pop: u64, blen: u64, bylen: u64, label: str) needs { std.test.Asserts } {
+    let bits = limbs.len() * 64
+    let want_pop: u64 = 0
+    let first_one = bits
+    let last_one_plus: u64 = 0
+    for i in 0..bits {
+        if limb_bit(limbs, i) {
+            want_pop += 1
+            if first_one == bits { first_one = i }
+            last_one_plus = i + 1
+        }
+    }
+    let want_lz = bits - last_one_plus
+    std.test.assert_msg(lz == want_lz, "${label}: leading_zeros")
+    std.test.assert_msg(tz == first_one, "${label}: trailing_zeros")
+    std.test.assert_msg(pop == want_pop, "${label}: popcount")
+    std.test.assert_msg(blen == last_one_plus, "${label}: bit_len")
+    std.test.assert_msg(bylen == (last_one_plus + 7) / 8, "${label}: byte_len")
+}
+
+priv fn assert_shift_bits(src: [u64], shl_l: [u64], shr_l: [u64], rol_l: [u64], ror_l: [u64], rev_l: [u64], shift: u64, label: str) needs { std.test.Asserts } {
+    let bits = src.len() * 64
+    let rot = shift % bits
+    for i in 0..bits {
+        let want_shl = i >= shift && limb_bit(src, i - shift)
+        let want_shr = shift < bits && i + shift < bits && limb_bit(src, i + shift)
+        let want_rol = limb_bit(src, (i + bits - rot) % bits)
+        let want_ror = limb_bit(src, (i + rot) % bits)
+        let want_rev = limb_bit(src, bits - 1 - i)
+        if limb_bit(shl_l, i) != want_shl { std.test.fail_msg("${label}: shl(${shift}) bit ${i}") }
+        if limb_bit(shr_l, i) != want_shr { std.test.fail_msg("${label}: shr(${shift}) bit ${i}") }
+        if limb_bit(rol_l, i) != want_rol { std.test.fail_msg("${label}: rol(${shift}) bit ${i}") }
+        if limb_bit(ror_l, i) != want_ror { std.test.fail_msg("${label}: ror(${shift}) bit ${i}") }
+        if limb_bit(rev_l, i) != want_rev { std.test.fail_msg("${label}: rev bit ${i}") }
+    }
+}
+
+priv fn pick_limb(mut t: std.Tape) -> u64 {
+    if t.pick(2) == 0 {
+        EDGE_LIMBS[t.pick(EDGE_LIMBS.len())]
+    } else {
+        t.uint_span(0, std.u64.MAX)
+    }
+}
+
+priv fn pick_u128(mut t: std.Tape) -> uint.U128 {
+    let active = t.pick(3)
+    let l0 = if active >= 1 { pick_limb(mut t) } else { 0 }
+    let l1 = if active >= 2 { pick_limb(mut t) } else { 0 }
+    uint.U128.from_limbs([l0, l1])
+}
+
+priv fn pick_u256(mut t: std.Tape) -> uint.U256 {
+    let active = t.pick(5)
+    let limbs: [u64; 4] = [0; 4]
+    for i in 0..active { limbs[i] = pick_limb(mut t) }
+    uint.U256.from_limbs(limbs)
+}
+
+priv fn pick_u512(mut t: std.Tape) -> uint.U512 {
+    let active = t.pick(9)
+    let limbs: [u64; 8] = [0; 8]
+    for i in 0..active { limbs[i] = pick_limb(mut t) }
+    uint.U512.from_limbs(limbs)
+}
+
+priv fn pick_shift(mut t: std.Tape, bits: u64) -> u64 {
+    match t.pick(4) {
+        0 => 0,
+        1 => t.uint_span(0, bits - 1),
+        2 => bits + t.pick(bits + 2),
+        _ => std.u64.MAX,
+    }
+}
+
+// Zero-allocation budget wrappers
+@budget(max_heap_allocs: 0)
+priv fn budget_u256_pipeline(a: uint.U256, b: uint.U256) -> (uint.U256, uint.U512, u64) fails { std.DivByZero, std.Overflow, Malformed } {
+    let sum = a.wrapping_add(b)
+    let diff = sum.wrapping_sub(b)
+    let prod = diff.mul_wide(b)
+    let (q, r) = prod.div_rem_u256(b)?
+    let shifted = q.shl(13).shr(13).bit_xor(r)
+    let rt = uint.U256.from_be_bytes(shifted.to_be_bytes())
+    let dec: [u8; 78] = [0; 78]
+    let dlen = rt.format_dec_into(mut dec)?
+    let parsed = uint.U256.parse_bytes_radix(dec[0..dlen], 10)?
+    (parsed, prod, dlen)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_all_widths_pipeline(a128: uint.U128, b128: uint.U128, a256: uint.U256, b256: uint.U256) -> (uint.U128, uint.U512, u8) fails { std.DivByZero, std.Overflow, Malformed } {
+    let w128 = a128.mul_add_wide(b128, b128.wrapping_sub(uint.U128.ONE))
+    let (q128, r128) = w128.div_rem_u128(b128)?
+    let sq128 = a128.isqrt()
+    let w256 = a256.mul_wide(b256)
+    let (q512, r512) = w256.div_rem(b256.to_u512())?
+    let sq512 = w256.isqrt()
+    let h512 = sq512.to_hex_bytes_upper()
+    let dec: [u8; 155] = [0; 155]
+    let dlen = q512.format_dec_into(mut dec)?
+    let parsed = uint.U512.parse_bytes_radix(dec[0..dlen], 10)?
+    let tag = q128.bit_xor(r128).bit_xor(sq128)
+    (tag, parsed.wrapping_add(r512), h512[0])
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_add_sub(a128: uint.U128, b128: uint.U128, a256: uint.U256, b256: uint.U256, a512: uint.U512, b512: uint.U512) -> (uint.U128, uint.U256, uint.U512) fails { std.Overflow } {
+    let (s1, c1) = a128.carrying_add(b128, true)
+    let (d1, _) = s1.borrowing_sub(b128, c1)
+    let r1 = d1.saturating_add(uint.U128.ONE).abs_diff(a128.wrapping_neg())
+    let s2 = a256.checked_add(b256)?
+    let d2 = s2.checked_sub(b256)?
+    let (n2, _) = d2.overflowing_neg()
+    let (s3, _) = a512.carrying_add(b512, false)
+    let r3 = s3.saturating_sub(b512)
+    (r1, n2.wrapping_neg(), r3)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_mul_wide(a128: uint.U128, b128: uint.U128, a256: uint.U256, b256: uint.U256, a512: uint.U512, b512: uint.U512) -> (uint.U256, uint.U512, uint.U512) {
+    let w1 = a128.mul_add_wide(b128, uint.U128.ONE)
+    let (cm1, _) = a128.carrying_mul_u64(MUL_SCALAR, MUL_CARRY)
+    let w2 = a256.mul_add_wide(b256, cm1.to_u256())
+    let hi2 = a256.mul_hi(b256)
+    let (cm3, _) = a512.carrying_mul_u64(MUL_SCALAR, 0)
+    let hi3 = a512.mul_hi(b512).bit_xor(cm3).bit_xor(hi2.to_u512())
+    (w1, w2, hi3)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_div_rem(a128: uint.U128, b128: uint.U128, a256: uint.U256, b256: uint.U256, a512: uint.U512, b512: uint.U512) -> (uint.U128, uint.U256, uint.U512) fails { std.DivByZero, std.Overflow } {
+    let (q1, _) = a128.div_rem(b128)?
+    let (qs1, _) = q1.div_rem_u64(7)?
+    let c1 = a128.div_ceil(b128)?
+    let (q2, _) = a256.div_rem(b256)?
+    let (qs2, _) = q2.div_rem_u64(10)?
+    let (qw1, _) = a128.mul_wide(b128).div_rem_u128(b128)?
+    let (q3, _) = a512.div_rem(b512)?
+    let (qs3, _) = q3.div_rem_u64(10)?
+    let (qw2, _) = a256.mul_wide(b256).div_rem_u256(b256)?
+    (qs1.bit_xor(c1).bit_xor(qw1), qs2.bit_xor(qw2), qs3)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_isqrt_and_pow(a128: uint.U128, a256: uint.U256, a512: uint.U512) -> (uint.U128, uint.U256, uint.U512) fails { std.Overflow } {
+    let p1 = uint.U128.from_u64(3).checked_pow(19)?
+    let p2 = uint.U256.from_u64(5).wrapping_pow(37)
+    let p3 = uint.U512.from_u64(2).checked_pow(511)?
+    (a128.isqrt().bit_xor(p1), a256.isqrt().bit_xor(p2), a512.isqrt().bit_xor(p3))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_shifts_and_bits(a128: uint.U128, a256: uint.U256, a512: uint.U512) -> u64 fails { std.Overflow } {
+    let x1 = a128.rotate_left(17).rotate_right(17).reverse_bits().swap_bytes()
+    let x2 = a256.checked_shl(65)?.wrapping_shr(65).rotate_left(131)
+    let x3 = a512.shl(129).bit_or(a512.shr(383)).reverse_bits()
+    x1.popcount() + x2.leading_zeros() + x3.trailing_zeros()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_byte_codecs(a128: uint.U128, a256: uint.U256, a512: uint.U512) -> (uint.U128, uint.U256, uint.U512) fails { std.Overflow, Malformed } {
+    let b1: [u8; 16] = [0; 16]
+    let _ = a128.write_be_into(mut b1)?
+    let r1 = uint.U128.from_be_slice_exact(b1)?
+    let b2: [u8; 32] = [0; 32]
+    let _ = a256.write_le_into(mut b2)?
+    let r2 = uint.U256.from_le_slice(b2)?
+    let b3: [u8; 64] = [0; 64]
+    let _ = a512.write_be_into(mut b3)?
+    let r3 = uint.U512.from_be_slice_exact(b3)?
+    (r1, r2, r3)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_format_text(a128: uint.U128, a256: uint.U256, a512: uint.U512) -> (u64, u64, u64) fails { std.Overflow } {
+    let d1: [u8; 39] = [0; 39]
+    let h2: [u8; 64] = [0; 64]
+    let d3: [u8; 155] = [0; 155]
+    let n1 = a128.format_dec_into(mut d1)?
+    let n2 = a256.format_hex_lower_into(mut h2)?
+    let _ = a256.format_hex_upper_into(mut h2)?
+    let n3 = a512.format_dec_into(mut d3)?
+    let _ = a128.to_hex_bytes_lower()
+    let _ = a512.to_hex_bytes_upper()
+    (n1, n2, n3)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn budget_parse_text(s128: [u8], s256: [u8], s512: [u8]) -> (uint.U128, uint.U256, uint.U512) fails { Malformed, std.Overflow } {
+    let r1 = uint.U128.parse_bytes_radix(s128, 10)?
+    let r2 = uint.U256.parse_bytes_radix(s256, 16)?
+    let r3 = uint.U512.parse_bytes_radix(s512, 36)?
+    (r1, r2, r3)
+}
+
+// Deterministic unit and boundary tests
+test "layout sizes, constants, defaults, Eq, Ord, Hash, and Show" {
+    assert std.mem.size_of<uint.U128>() == 16
+    assert std.mem.size_of<uint.U256>() == 32
+    assert std.mem.size_of<uint.U512>() == 64
+
+    for (label, got, want) in LAYOUT_FACTS {
+        std.test.assert_msg(got == want, label)
+    }
+
+    let d128: uint.U128 = Default.default()
+    let d256: uint.U256 = Default.default()
+    let d512: uint.U512 = Default.default()
+    assert d128 == uint.U128.ZERO
+    assert d128 == uint.U128.MIN
+    assert uint.U128 {} == uint.U128.ZERO
+    assert uint.U128.zero() == uint.U128.ZERO
+    assert uint.U128.one() == uint.U128.ONE
+    assert uint.U128.MAX.to_limbs() == [std.u64.MAX, std.u64.MAX]
+
+    assert d256 == uint.U256.ZERO
+    assert d256 == uint.U256.MIN
+    assert uint.U256 {} == uint.U256.ZERO
+    assert uint.U256.zero() == uint.U256.ZERO
+    assert uint.U256.one() == uint.U256.ONE
+    assert uint.U256.MAX.to_limbs() == [std.u64.MAX; 4]
+
+    assert d512 == uint.U512.ZERO
+    assert d512 == uint.U512.MIN
+    assert uint.U512 {} == uint.U512.ZERO
+    assert uint.U512.zero() == uint.U512.ZERO
+    assert uint.U512.one() == uint.U512.ONE
+    assert uint.U512.MAX.to_limbs() == [std.u64.MAX; 8]
+
+    // Ord compares most-significant limb first, not little-endian field order.
+    let low_big = uint.U256.from_limbs([std.u64.MAX, std.u64.MAX, std.u64.MAX, 0])
+    let hi_one = uint.U256.from_limbs([0, 0, 0, 1])
+    assert low_big.lt(hi_one)
+    assert hi_one.gt(low_big)
+    assert low_big.le(hi_one)
+    assert low_big.le(low_big)
+    assert hi_one.ge(low_big)
+    assert hi_one.ge(hi_one)
+    assert low_big.cmp(hi_one) == .Less
+    assert Ord.cmp(hi_one, low_big) == .Greater
+    assert !Ord.unordered(low_big)
+    assert std.num.min(low_big, hi_one) == low_big
+    assert std.num.max(low_big, hi_one) == hi_one
+    assert uint.U256.min(low_big, uint.U256.MAX) == low_big
+    assert uint.U256.max(low_big, uint.U256.ZERO) == low_big
+
+    let lo = uint.U256.from_u64(10)
+    let hi = uint.U256.from_u64(20)
+    assert uint.U256.from_u64(5).clamp(lo, hi) == lo
+    assert lo.clamp(lo, hi) == lo
+    assert uint.U256.from_u64(15).clamp(lo, hi) == uint.U256.from_u64(15)
+    assert hi.clamp(lo, hi) == hi
+    assert uint.U256.from_u64(25).clamp(lo, hi) == hi
+
+    assert uint.U128.from_halves(0, std.u64.MAX).lt(uint.U128.from_halves(1, 0))
+    assert uint.U512.from_halves(uint.U256.ZERO, uint.U256.MAX).lt(uint.U512.from_halves(uint.U256.ONE, uint.U256.ZERO))
+
+    assert_map_keys([uint.U128.ZERO, uint.U128.from_limbs(SAMPLE_LIMBS_128), uint.U128.MAX], "U128 map")
+    assert_map_keys([uint.U256.ZERO, low_big, hi_one, uint.U256.MAX], "U256 map")
+    assert_map_keys([uint.U512.ZERO, uint.U512.from_limbs(SAMPLE_LIMBS_512), uint.U512.MAX], "U512 map")
+
+    assert std.text.show(uint.U128.ZERO) == "0"
+    assert std.text.show(uint.U128.ONE) == "1"
+    assert std.text.show(uint.U128.from_u64(123456789)) == "123456789"
+    assert std.text.show(uint.U128.MAX) == U128_MAX_DEC
+    assert std.text.show(uint.U256.ZERO) == "0"
+    assert std.text.show(uint.U256.from_u64(987654321)) == "987654321"
+    assert std.text.show(uint.U256.MAX) == U256_MAX_DEC
+    assert std.text.show(uint.U512.ZERO) == "0"
+    assert std.text.show(uint.U512.from_u64(1234567890)) == "1234567890"
+    assert std.text.show(uint.U512.MAX) == U512_MAX_DEC
+}
+
+test "width conversions, halves, accessors, and predicates" {
+    assert uint.U256.from_u8(0xff).low_u64() == 255
+    assert uint.U256.from_u16(0xabcd).low_u64() == 0xabcd
+    assert uint.U256.from_u32(0x1234_5678).low_u64() == 0x1234_5678
+
+    let w = std.u64.Wide { hi: 0x1122_3344_5566_7788, lo: 0x99aa_bbcc_ddee_ff00 }
+    let u128_w = uint.U128.from_wide(w)
+    assert u128_w.high_u64() == w.hi
+    assert u128_w.low_u64() == w.lo
+    assert u128_w.to_wide().hi == w.hi
+    assert u128_w.to_wide().lo == w.lo
+    assert uint.U256.from_wide(w) == u128_w.to_u256()
+    assert uint.U512.from_wide(w) == u128_w.to_u512()
+
+    let small128 = uint.U128.from_u64(0xabcd)
+    assert small128.to_u64_wrapping() == 0xabcd
+    assert small128.to_u64_checked()? == 0xabcd
+    assert small128.to_u64_saturating() == 0xabcd
+    let over64_128 = uint.U128.from_halves(1, 5)
+    assert over64_128.to_u64_wrapping() == 5
+    assert over64_128.to_u64_saturating() == std.u64.MAX
+    assert (try over64_128.to_u64_checked()) is .Err(_)
+
+    let fit64 = uint.U256.from_u64(std.u64.MAX)
+    let over64 = fit64.wrapping_add(uint.U256.ONE)
+    assert fit64.to_u64_checked()? == std.u64.MAX
+    assert (try over64.to_u64_checked()) is .Err(_)
+    assert over64.to_u64_wrapping() == 0
+    assert over64.to_u64_saturating() == std.u64.MAX
+
+    let fit128 = uint.U256.from_u128(uint.U128.MAX)
+    let over128 = fit128.wrapping_add(uint.U256.ONE)
+    assert fit128.to_u128_checked()? == uint.U128.MAX
+    assert (try over128.to_u128_checked()) is .Err(_)
+    assert over128.to_u128_wrapping() == uint.U128.ZERO
+    assert over128.to_u128_saturating() == uint.U128.MAX
+
+    let small512 = uint.U512.from_u64(0x1234)
+    assert small512.to_u64_wrapping() == 0x1234
+    assert small512.to_u64_checked()? == 0x1234
+    assert small512.to_u64_saturating() == 0x1234
+    let over64_512 = uint.U512.from_limbs([7, 1, 0, 0, 0, 0, 0, 0])
+    assert over64_512.to_u64_wrapping() == 7
+    assert over64_512.to_u64_saturating() == std.u64.MAX
+    assert (try over64_512.to_u64_checked()) is .Err(_)
+
+    let fit128_512 = uint.U512.from_u128(uint.U128.MAX)
+    let over128_512 = fit128_512.wrapping_add(uint.U512.ONE)
+    assert fit128_512.to_u128_wrapping() == uint.U128.MAX
+    assert fit128_512.to_u128_checked()? == uint.U128.MAX
+    assert fit128_512.to_u128_saturating() == uint.U128.MAX
+    assert over128_512.to_u128_wrapping() == uint.U128.ZERO
+    assert over128_512.to_u128_saturating() == uint.U128.MAX
+    assert (try over128_512.to_u128_checked()) is .Err(_)
+
+    let fit256 = uint.U512.from_u256(uint.U256.MAX)
+    let over256 = fit256.wrapping_add(uint.U512.ONE)
+    assert fit256.to_u256_checked()? == uint.U256.MAX
+    assert (try over256.to_u256_checked()) is .Err(_)
+    assert over256.to_u256_wrapping() == uint.U256.ZERO
+    assert over256.to_u256_saturating() == uint.U256.MAX
+
+    let hi128 = uint.U128.from_halves(0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210)
+    let lo128 = uint.U128.from_halves(0x1111_2222_3333_4444, 0x5555_6666_7777_8888)
+    assert hi128.split() == (0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210)
+    let x256 = uint.U256.from_halves(hi128, lo128)
+    assert x256.split() == (hi128, lo128)
+    assert x256.high_u128() == hi128
+    assert x256.low_u128() == lo128
+    assert x256.limb(0) == 0x5555_6666_7777_8888
+    assert x256.limb(3) == 0x0123_4567_89ab_cdef
+
+    let s128 = uint.U128.from_limbs(SAMPLE_LIMBS_128)
+    assert s128.to_limbs() == SAMPLE_LIMBS_128
+    assert s128.low_u64() == SAMPLE_LIMBS_128[0]
+    assert s128.high_u64() == SAMPLE_LIMBS_128[1]
+    let s256 = uint.U256.from_limbs(SAMPLE_LIMBS_256)
+    assert s256.to_limbs() == SAMPLE_LIMBS_256
+    let s512 = uint.U512.from_limbs(SAMPLE_LIMBS_512)
+    assert s512.to_limbs() == SAMPLE_LIMBS_512
+    assert s512.low_u64() == SAMPLE_LIMBS_512[0]
+    assert s512.low_u128() == s128
+    assert s512.low_u256() == s256
+    assert s512.high_u256() == uint.U256.from_limbs([
+        SAMPLE_LIMBS_512[4], SAMPLE_LIMBS_512[5], SAMPLE_LIMBS_512[6], SAMPLE_LIMBS_512[7],
+    ])
+
+    assert uint.U128.ZERO.is_zero()
+    assert !uint.U128.ONE.is_zero()
+    assert uint.U128.ONE.is_one()
+    assert !uint.U128.ZERO.is_one()
+    assert !s128.is_one()
+    assert uint.U128.ZERO.is_even()
+    assert !uint.U128.ZERO.is_odd()
+    assert uint.U128.ONE.is_odd()
+    assert !uint.U128.ONE.is_even()
+
+    assert uint.U256.ZERO.is_zero()
+    assert !uint.U256.ONE.is_zero()
+    assert uint.U256.ONE.is_one()
+    assert !uint.U256.ZERO.is_one()
+    assert !s256.is_one()
+    assert uint.U256.ZERO.is_even()
+    assert !uint.U256.ZERO.is_odd()
+    assert uint.U256.ONE.is_odd()
+    assert !uint.U256.ONE.is_even()
+
+    assert uint.U512.ZERO.is_zero()
+    assert !uint.U512.ONE.is_zero()
+    assert uint.U512.ONE.is_one()
+    assert !uint.U512.ZERO.is_one()
+    assert !s512.is_one()
+    assert uint.U512.ZERO.is_even()
+    assert !uint.U512.ZERO.is_odd()
+    assert uint.U512.ONE.is_odd()
+    assert !uint.U512.ONE.is_even()
+}
+
+test "byte order roundtrips, variable-length slices, clamped Malformed.at, and untouched buffers" {
+    let hi128 = uint.U128.from_halves(0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210)
+    let lo128 = uint.U128.from_halves(0x1111_2222_3333_4444, 0x5555_6666_7777_8888)
+    let x256 = uint.U256.from_halves(hi128, lo128)
+    let be = x256.to_be_bytes()
+    let le = x256.to_le_bytes()
+    assert be[0] == 0x01
+    assert be[31] == 0x88
+    assert le[0] == 0x88
+    assert le[31] == 0x01
+    assert uint.U256.from_be_bytes(be) == x256
+    assert uint.U256.from_le_bytes(le) == x256
+    assert uint.U256.from_le_bytes(be) == x256.swap_bytes()
+    assert uint.U256.from_be_slice(be)? == x256
+    assert uint.U256.from_le_slice(le)? == x256
+    assert uint.U256.from_be_slice_exact(be)? == x256
+    assert uint.U256.from_le_slice_exact(le)? == x256
+
+    let empty: [u8; 0] = []
+    assert uint.U256.from_be_slice(empty)? == uint.U256.ZERO
+    assert uint.U256.from_le_slice(empty)? == uint.U256.ZERO
+    let short: [u8; 3] = [0x01, 0x02, 0x03]
+    assert uint.U256.from_be_slice(short)? == uint.U256.from_u64(0x010203)
+    assert uint.U256.from_le_slice(short)? == uint.U256.from_u64(0x030201)
+    assert_exact_slice_malformed(short, .W256, .Big, 3, "U256 short 3")
+
+    let too_long: [u8; 33] = [0; 33]
+    assert (try uint.U256.from_be_slice(too_long)) is .Err(_)
+    assert (try uint.U256.from_le_slice(too_long)) is .Err(_)
+
+    // Variable-length BE/LE slice decoding at every length from 0 through 32.
+    let src: [u8; 32] = [0; 32]
+    for i in 0..src.len() { src[i] = (i * 7 + 3).to_u8() }
+    for len in 0..=src.len() {
+        let sub = src[0..len]
+        let be_pad: [u8; 32] = [0; 32]
+        let off = src.len() - len
+        for i in 0..len { be_pad[off + i] = sub[i] }
+        assert uint.U256.from_be_slice(sub)? == uint.U256.from_be_bytes(be_pad)
+        let le_pad: [u8; 32] = [0; 32]
+        for i in 0..len { le_pad[i] = sub[i] }
+        assert uint.U256.from_le_slice(sub)? == uint.U256.from_le_bytes(le_pad)
+    }
+
+    let out32: [u8; 32] = [0; 32]
+    assert x256.write_be_into(mut out32)? == 32
+    assert out32 == be
+    assert x256.write_le_into(mut out32)? == 32
+    assert out32 == le
+
+    let x512 = uint.U512.from_halves(x256, x256.bit_not())
+    assert uint.U512.from_be_bytes(x512.to_be_bytes()) == x512
+    assert uint.U512.from_le_bytes(x512.to_le_bytes()) == x512
+    assert uint.U512.from_le_bytes(x512.to_be_bytes()) == x512.swap_bytes()
+    assert uint.U128.from_be_bytes(hi128.to_be_bytes()) == hi128
+    assert uint.U128.from_le_bytes(hi128.to_le_bytes()) == hi128
+    assert uint.U128.from_le_bytes(hi128.to_be_bytes()) == hi128.swap_bytes()
+    assert uint.U128.from_be_slice_exact(hi128.to_be_bytes())? == hi128
+    assert uint.U128.from_le_slice_exact(hi128.to_le_bytes())? == hi128
+
+    let v512 = uint.U512.from_limbs(SAMPLE_LIMBS_512)
+    let be512: [u8; 64] = [0; 64]
+    let le512: [u8; 64] = [0; 64]
+    assert v512.write_be_into(mut be512)? == 64
+    assert v512.write_le_into(mut le512)? == 64
+    assert uint.U512.from_be_bytes(be512) == v512
+    assert uint.U512.from_le_bytes(le512) == v512
+    assert uint.U512.from_be_bytes(le512) == v512.swap_bytes()
+    assert uint.U512.from_le_bytes(be512) == v512.swap_bytes()
+    assert uint.U512.from_be_slice_exact(be512)? == v512
+    assert uint.U512.from_le_slice_exact(le512)? == v512
+
+    let zeros: [u8; 65] = [0; 65]
+    for (width, len, want_at) in EXACT_SLICE_CASES {
+        assert_exact_slice_malformed(zeros[0..len], width, .Big, want_at, "exact be len=${len}")
+        assert_exact_slice_malformed(zeros[0..len], width, .Little, want_at, "exact le len=${len}")
+    }
+
+    // write_be_into and write_le_into leave undersized sentinel buffers untouched.
+    let v256 = uint.U256.from_limbs(SAMPLE_LIMBS_256)
+    for endian in [Endian.Big, .Little] {
+        assert_write_under(.W128(hi128), endian, 15, 0xaa, "U128 write under")
+        assert_write_under(.W256(v256), endian, 31, 0xaa, "U256 write under")
+        assert_write_under(.W512(v512), endian, 63, 0xaa, "U512 write under")
+    }
+}
+
+test "text parsing, radix prefixes, error precedence, and formatting boundaries" {
+    assert uint.U256.parse("0")? == uint.U256.ZERO
+    assert uint.U256.parse(std.text.repeat("0", 82))? == uint.U256.ZERO
+    assert uint.U256.parse("0x0")? == uint.U256.ZERO
+    assert uint.U256.parse("0b101010")? == uint.U256.from_u64(42)
+    assert uint.U256.parse("0o777")? == uint.U256.from_u64(511)
+    for (text, want) in UPPER_PREFIX_CASES {
+        assert uint.U128.parse(text)? == uint.U128.from_u64(want)
+        assert uint.U256.parse(text)? == uint.U256.from_u64(want)
+        assert uint.U512.parse(text)? == uint.U512.from_u64(want)
+    }
+
+    assert uint.U128.parse_hex("0Xff")? == uint.U128.from_u64(255)
+    assert uint.U128.parse_hex("0000ff")? == uint.U128.from_u64(255)
+    assert uint.U256.parse_hex("deadBEEF")? == uint.U256.from_u64(0xdead_beef)
+    assert uint.U256.parse_hex("0xdeadBEEF")? == uint.U256.from_u64(0xdead_beef)
+    assert uint.U256.parse_hex("0Xdead")? == uint.U256.from_u64(0xdead)
+    let z70 = std.text.repeat("0", 70)
+    assert uint.U256.parse_hex("${z70}1a")? == uint.U256.from_u64(0x1a)
+    assert uint.U512.parse_hex("0X000000ff")? == uint.U512.from_u64(255)
+    assert uint.U512.parse_hex("0XDEADBEEF")? == uint.U512.from_u64(0xdead_beef)
+    assert uint.U512.parse_hex("0000ff")? == uint.U512.from_u64(255)
+
+    assert uint.U128.parse_radix("ZZ", 36)? == uint.U128.from_u64(35 * 36 + 35)
+    assert uint.U128.parse_radix("1010", 2)? == uint.U128.from_u64(10)
+    assert uint.U256.parse_radix("zz", 36)? == uint.U256.from_u64(35 * 36 + 35)
+    assert uint.U256.parse_radix("1Z", 36)? == uint.U256.from_u64(71)
+    assert uint.U512.parse_radix("77", 8)? == uint.U512.from_u64(63)
+
+    // Explicit radix rejects prefixes; malformed syntax after overflow still wins.
+    for (input, radix, want) in U128_RADIX_ERROR_CASES {
+        assert_parse_error(input, .W128, .Radix(radix), want, "U128 radix=${radix}")
+    }
+    for (bad, want_at) in PARSE_MALFORMED_CASES {
+        assert_parse_error(bad, .W256, .Auto, .Malformed(want_at), "U256.parse(${bad})")
+    }
+
+    // Exact MAX succeeds; MAX + 1 fails Overflow; trailing bad byte beats Overflow.
+    assert uint.U128.parse_dec(U128_MAX_DEC)? == uint.U128.MAX
+    assert uint.U256.parse_dec(U256_MAX_DEC)? == uint.U256.MAX
+    assert uint.U512.parse_dec(U512_MAX_DEC)? == uint.U512.MAX
+    assert uint.U512.parse_dec("0")? == uint.U512.ZERO
+    assert uint.U512.parse_dec("18446744073709551616")? == uint.U512.ONE.shl(64)
+    assert_parse_error(U128_OVER_DEC, .W128, .Dec, .Overflow, "U128 MAX+1")
+    assert_parse_error(U256_OVER_DEC, .W256, .Dec, .Overflow, "U256 MAX+1")
+    assert_parse_error(U512_OVER_DEC, .W512, .Dec, .Overflow, "U512 MAX+1")
+    assert_parse_error("${U128_OVER_DEC}0000000000x", .W128, .Dec, .Malformed(49), "U128 ov+x")
+    assert_parse_error("${U128_OVER_DEC}!", .W128, .Dec, .Malformed(39), "U128 ov+!")
+    assert_parse_error("${U256_OVER_DEC}z", .W256, .Dec, .Malformed(78), "U256 ov+z")
+    assert_parse_error("${U512_OVER_DEC}z", .W512, .Dec, .Malformed(155), "U512 ov+z")
+
+    // Exact and len-1 formatting boundaries (0-byte short buffer on ZERO, 3-byte on 0x1234).
+    assert_format_exact_and_under(.W256(uint.U256.MAX), .Dec, U256_MAX_DEC, 0xaa, "U256.MAX dec")?
+    let sample = uint.U256.from_u64(0x00ab_cd09)
+    assert_format_exact_and_under(.W256(sample), .HexLower, "abcd09", 0xaa, "U256 hex lo")?
+    assert_format_exact_and_under(.W256(sample), .HexUpper, "ABCD09", 0xaa, "U256 hex up")?
+    let dead512 = uint.U512.from_u64(0xdead_beef)
+    assert_format_exact_and_under(.W512(dead512), .HexLower, "deadbeef", 0xaa, "U512 hex lo")?
+    assert_format_exact_and_under(.W512(dead512), .HexUpper, "DEADBEEF", 0xaa, "U512 hex up")?
+
+    for kind in [FormatKind.Dec, .HexLower, .HexUpper] {
+        assert_format_exact_and_under(.W128(uint.U128.ZERO), kind, "0", 0xaa, "U128.ZERO")?
+        assert_format_exact_and_under(.W256(uint.U256.ZERO), kind, "0", 0xaa, "U256.ZERO")?
+        assert_format_exact_and_under(.W512(uint.U512.ZERO), kind, "0", 0xaa, "U512.ZERO")?
+        let want_nz = match kind { .Dec => "4660", .HexLower => "1234", .HexUpper => "1234" }
+        assert_format_exact_and_under(.W128(uint.U128.from_u64(0x1234)), kind, want_nz, 0xaa, "U128 0x1234")?
+        assert_format_exact_and_under(.W256(uint.U256.from_u64(0x1234)), kind, want_nz, 0xaa, "U256 0x1234")?
+        assert_format_exact_and_under(.W512(uint.U512.from_u64(0x1234)), kind, want_nz, 0xaa, "U512 0x1234")?
+    }
+
+    let pad_l = uint.U256.from_u64(0x1a).to_hex_bytes_lower()
+    let pad_u = uint.U256.from_u64(0x1a).to_hex_bytes_upper()
+    let z62 = std.text.repeat("0", 62)
+    let z120 = std.text.repeat("0", 120)
+    assert std.bytes.eq(pad_l, "${z62}1a")
+    assert std.bytes.eq(pad_u, "${z62}1A")
+    assert std.bytes.eq(dead512.to_hex_bytes_upper(), "${z120}DEADBEEF")
+    assert std.bytes.eq(dead512.to_hex_bytes_lower(), "${z120}deadbeef")
+}
+
+test "decimal 10^19 chunk boundaries, direct-nibble hex lengths, and SWAR parse offsets" {
+    // Decimal parsing at 10^19 - 1 and 10^19 (19- and 20-digit inputs) and a long leading-zero run.
+    assert uint.U256.parse_dec("9999999999999999999")? == uint.U256.from_u64(9_999_999_999_999_999_999)
+    assert uint.U256.parse_dec("10000000000000000000")? == uint.U256.from_u64(10_000_000_000_000_000_000)
+    let z81 = std.text.repeat("0", 81)
+    assert uint.U256.parse_dec("${z81}42")? == uint.U256.from_u64(42)
+
+    // Direct-nibble hex parsing and SWAR hex formatting for lengths 1..=64, plus 65-digit parse errors.
+    let hex_all: [u8; 65] = [0; 65]
+    for i in 0..hex_all.len() { hex_all[i] = std.enc.hex_digit_lower((i % 15) + 1) }
+    let hbuf: [u8; 64] = [0; 64]
+    for len in 1..=64 {
+        let v = uint.U256.parse_bytes_radix(hex_all[0..len], 16)?
+        let flen = v.format_hex_lower_into(mut hbuf)?
+        assert flen == len
+        assert std.bytes.eq(hbuf[0..flen], hex_all[0..len])
+    }
+    assert_parse_bytes_error(hex_all, .W256, 16, .Overflow, "hex 65 overflow")
+    // Syntax error past 64 hex digits still fails Malformed at exact offset.
+    hex_all[64] = 'g'
+    assert_parse_bytes_error(hex_all, .W256, 16, .Malformed(64), "hex 65 trailing g")
+
+    // Powers-of-10 formatting/parse round-trips: all k in 0..39 (U128), 19-digit formatting splits
+    // 19/38/57/76 (U256), and 95/114/133/152 (U512).
+    let p128 = uint.U128.ONE
+    for k in 0..39 {
+        for v in [p128.wrapping_sub(uint.U128.ONE), p128, p128.saturating_add(uint.U128.ONE)] {
+            let shown = std.text.show(v)
+            assert_format_exact_and_under(.W128(v), .Dec, shown, 0xbb, "U128 10^${k}")?
+            assert uint.U128.parse_bytes_radix(shown, 10)? == v
+        }
+        if k < 38 { p128 = p128.checked_mul(uint.U128.from_u64(10))? }
+    }
+
+    let p256 = uint.U256.ONE
+    for k in 0..77 {
+        if k == 19 || k == 38 || k == 57 || k == 76 {
+            for v in [p256.wrapping_sub(uint.U256.ONE), p256, p256.wrapping_add(uint.U256.ONE)] {
+                let shown = std.text.show(v)
+                assert_format_exact_and_under(.W256(v), .Dec, shown, 0xcc, "U256 10^${k}")?
+                assert uint.U256.parse_bytes_radix(shown, 10)? == v
+            }
+        }
+        if k < 76 { p256 = p256.checked_mul(uint.U256.from_u64(10))? }
+    }
+
+    let p512 = uint.U512.from_u256(p256)
+    for k in 76..153 {
+        if k == 95 || k == 114 || k == 133 || k == 152 {
+            for v in [p512.wrapping_sub(uint.U512.ONE), p512, p512.wrapping_add(uint.U512.ONE)] {
+                let shown = std.text.show(v)
+                assert_format_exact_and_under(.W512(v), .Dec, shown, 0xdd, "U512 10^${k}")?
+                assert uint.U512.parse_bytes_radix(shown, 10)? == v
+            }
+        }
+        if k < 152 { p512 = p512.checked_mul(uint.U512.from_u64(10))? }
+    }
+
+    // SWAR decimal and hex malformed-byte offset accuracy at every position 0 through 23.
+    for pos in 0..DEC_SWAR_SAMPLE.len() {
+        let bad = DEC_SWAR_SAMPLE
+        bad[pos] = 'a'
+        assert_parse_bytes_error(bad, .W128, 10, .Malformed(pos), "U128 SWAR dec pos=${pos}")
+        assert_parse_bytes_error(bad, .W256, 10, .Malformed(pos), "U256 SWAR dec pos=${pos}")
+    }
+    for pos in 0..HEX_SWAR_SAMPLE.len() {
+        let bad = HEX_SWAR_SAMPLE
+        bad[pos] = 'g'
+        assert_parse_bytes_error(bad, .W256, 16, .Malformed(pos), "U256 SWAR hex pos=${pos}")
+    }
+}
+
+test "wrapping, carrying, borrowing, checked, overflowing, and saturating arithmetic" {
+    // Carry across 64, 128, and 192 bits on U256.
+    let c64 = uint.U256.from_limbs([std.u64.MAX, 0, 0, 0])
+    let c128 = uint.U256.from_limbs([std.u64.MAX, std.u64.MAX, 0, 0])
+    let c192 = uint.U256.from_limbs([std.u64.MAX, std.u64.MAX, std.u64.MAX, 0])
+    assert c64.wrapping_add(uint.U256.ONE) == uint.U256.from_limbs([0, 1, 0, 0])
+    assert c128.wrapping_add(uint.U256.ONE) == uint.U256.from_limbs([0, 0, 1, 0])
+    assert c192.wrapping_add(uint.U256.ONE) == uint.U256.from_limbs([0, 0, 0, 1])
+    assert uint.U256.from_limbs([0, 0, 0, 1]).wrapping_sub(uint.U256.ONE) == c192
+
+    assert uint.U256.MAX.overflowing_add(uint.U256.ONE) == (uint.U256.ZERO, true)
+    assert uint.U256.MAX.wrapping_add(uint.U256.ONE) == uint.U256.ZERO
+    assert uint.U256.MAX.saturating_add(uint.U256.ONE) == uint.U256.MAX
+    assert uint.U256.from_u64(2).checked_add(uint.U256.from_u64(3))? == uint.U256.from_u64(5)
+    assert (try uint.U256.MAX.checked_add(uint.U256.ONE)) is .Err(_)
+    assert uint.U256.carrying_add(uint.U256.MAX, uint.U256.ZERO, true) == (uint.U256.ZERO, true)
+    assert uint.U256.carrying_add(uint.U256.MAX, uint.U256.MAX, true) == (uint.U256.MAX, true)
+
+    assert uint.U256.ZERO.overflowing_sub(uint.U256.ONE) == (uint.U256.MAX, true)
+    assert uint.U256.ZERO.saturating_sub(uint.U256.ONE) == uint.U256.ZERO
+    assert uint.U256.from_u64(5).checked_sub(uint.U256.from_u64(3))? == uint.U256.from_u64(2)
+    assert (try uint.U256.ZERO.checked_sub(uint.U256.ONE)) is .Err(_)
+    assert uint.U256.borrowing_sub(uint.U256.ZERO, uint.U256.ZERO, true) == (uint.U256.MAX, true)
+    assert uint.U256.borrowing_sub(uint.U256.ONE, uint.U256.ZERO, true) == (uint.U256.ZERO, false)
+
+    assert uint.U256.ZERO.wrapping_neg() == uint.U256.ZERO
+    assert uint.U256.ZERO.checked_neg()? == uint.U256.ZERO
+    assert uint.U256.ZERO.overflowing_neg() == (uint.U256.ZERO, false)
+    assert (try uint.U256.ONE.checked_neg()) is .Err(_)
+    assert uint.U256.ONE.overflowing_neg() == (uint.U256.MAX, true)
+    assert uint.U256.MAX.wrapping_neg() == uint.U256.ONE
+    assert uint.U256.ZERO.abs_diff(uint.U256.MAX) == uint.U256.MAX
+    assert uint.U256.MAX.abs_diff(uint.U256.ZERO) == uint.U256.MAX
+    assert c192.abs_diff(c192) == uint.U256.ZERO
+
+    // U128 arithmetic modes.
+    assert uint.U128.MAX.wrapping_add(uint.U128.ONE) == uint.U128.ZERO
+    assert uint.U128.ZERO.wrapping_sub(uint.U128.ONE) == uint.U128.MAX
+    assert uint.U128.MAX.carrying_add(uint.U128.ZERO, false) == (uint.U128.MAX, false)
+    assert uint.U128.MAX.carrying_add(uint.U128.ZERO, true) == (uint.U128.ZERO, true)
+    assert uint.U128.ONE.carrying_add(uint.U128.from_u64(2), true) == (uint.U128.from_u64(4), false)
+    assert uint.U128.from_u64(2).borrowing_sub(uint.U128.ONE, false) == (uint.U128.ONE, false)
+    assert uint.U128.ZERO.borrowing_sub(uint.U128.ZERO, true) == (uint.U128.MAX, true)
+    assert uint.U128.ONE.borrowing_sub(uint.U128.ONE, true) == (uint.U128.MAX, true)
+    assert uint.U128.ZERO.checked_neg()? == uint.U128.ZERO
+    assert (try uint.U128.ONE.checked_neg()) is .Err(_)
+    assert uint.U128.from_u64(2).checked_add(uint.U128.from_u64(3))? == uint.U128.from_u64(5)
+    assert (try uint.U128.MAX.checked_add(uint.U128.ONE)) is .Err(_)
+    assert uint.U128.from_u64(5).checked_sub(uint.U128.from_u64(3))? == uint.U128.from_u64(2)
+    assert (try uint.U128.ZERO.checked_sub(uint.U128.ONE)) is .Err(_)
+    assert uint.U128.from_u64(6).checked_mul(uint.U128.from_u64(7))? == uint.U128.from_u64(42)
+    assert (try uint.U128.MAX.checked_mul(uint.U128.from_u64(2))) is .Err(_)
+    assert uint.U128.MAX.saturating_add(uint.U128.ONE) == uint.U128.MAX
+    assert uint.U128.from_u64(2).saturating_add(uint.U128.from_u64(3)) == uint.U128.from_u64(5)
+    assert uint.U128.ZERO.saturating_sub(uint.U128.ONE) == uint.U128.ZERO
+    assert uint.U128.from_u64(5).saturating_sub(uint.U128.from_u64(3)) == uint.U128.from_u64(2)
+    assert uint.U128.MAX.saturating_mul(uint.U128.from_u64(2)) == uint.U128.MAX
+    assert uint.U128.from_u64(6).saturating_mul(uint.U128.from_u64(7)) == uint.U128.from_u64(42)
+    assert uint.U128.MAX.overflowing_add(uint.U128.ONE) == (uint.U128.ZERO, true)
+    assert uint.U128.ONE.overflowing_add(uint.U128.ONE) == (uint.U128.from_u64(2), false)
+    assert uint.U128.ZERO.overflowing_sub(uint.U128.ONE) == (uint.U128.MAX, true)
+    assert uint.U128.ONE.overflowing_sub(uint.U128.ONE) == (uint.U128.ZERO, false)
+    assert uint.U128.MAX.overflowing_mul(uint.U128.from_u64(2)) == (uint.U128.MAX.wrapping_sub(uint.U128.ONE), true)
+    assert uint.U128.from_u64(6).overflowing_mul(uint.U128.from_u64(7)) == (uint.U128.from_u64(42), false)
+    assert uint.U128.ZERO.overflowing_neg() == (uint.U128.ZERO, false)
+    assert uint.U128.ONE.overflowing_neg() == (uint.U128.MAX, true)
+
+    // U512 arithmetic modes.
+    assert uint.U512.MAX.wrapping_add(uint.U512.ONE) == uint.U512.ZERO
+    assert uint.U512.ZERO.wrapping_sub(uint.U512.ONE) == uint.U512.MAX
+    assert uint.U512.MAX.carrying_add(uint.U512.ZERO, false) == (uint.U512.MAX, false)
+    assert uint.U512.MAX.carrying_add(uint.U512.ZERO, true) == (uint.U512.ZERO, true)
+    assert uint.U512.ONE.carrying_add(uint.U512.from_u64(2), true) == (uint.U512.from_u64(4), false)
+    assert uint.U512.from_u64(2).borrowing_sub(uint.U512.ONE, false) == (uint.U512.ONE, false)
+    assert uint.U512.ZERO.borrowing_sub(uint.U512.ZERO, true) == (uint.U512.MAX, true)
+    assert uint.U512.ONE.borrowing_sub(uint.U512.ONE, true) == (uint.U512.MAX, true)
+    assert uint.U512.ZERO.checked_neg()? == uint.U512.ZERO
+    assert (try uint.U512.ONE.checked_neg()) is .Err(_)
+    assert uint.U512.from_u64(2).checked_add(uint.U512.from_u64(3))? == uint.U512.from_u64(5)
+    assert (try uint.U512.MAX.checked_add(uint.U512.ONE)) is .Err(_)
+    assert uint.U512.from_u64(5).checked_sub(uint.U512.from_u64(3))? == uint.U512.from_u64(2)
+    assert (try uint.U512.ZERO.checked_sub(uint.U512.ONE)) is .Err(_)
+    assert uint.U512.from_u64(6).checked_mul(uint.U512.from_u64(7))? == uint.U512.from_u64(42)
+    assert (try uint.U512.MAX.checked_mul(uint.U512.from_u64(2))) is .Err(_)
+    assert uint.U512.MAX.overflowing_add(uint.U512.ONE) == (uint.U512.ZERO, true)
+    assert uint.U512.from_u64(2).overflowing_add(uint.U512.from_u64(3)) == (uint.U512.from_u64(5), false)
+    assert uint.U512.ZERO.overflowing_sub(uint.U512.ONE) == (uint.U512.MAX, true)
+    assert uint.U512.from_u64(5).overflowing_sub(uint.U512.from_u64(3)) == (uint.U512.from_u64(2), false)
+    assert uint.U512.ZERO.overflowing_neg() == (uint.U512.ZERO, false)
+    assert uint.U512.ONE.overflowing_neg() == (uint.U512.MAX, true)
+    assert uint.U512.from_u64(6).overflowing_mul(uint.U512.from_u64(7)) == (uint.U512.from_u64(42), false)
+    assert uint.U512.MAX.overflowing_mul(uint.U512.from_u64(2)) == (uint.U512.MAX.wrapping_sub(uint.U512.ONE), true)
+    assert uint.U512.MAX.saturating_add(uint.U512.ONE) == uint.U512.MAX
+    assert uint.U512.from_u64(2).saturating_add(uint.U512.from_u64(3)) == uint.U512.from_u64(5)
+    assert uint.U512.ZERO.saturating_sub(uint.U512.ONE) == uint.U512.ZERO
+    assert uint.U512.from_u64(5).saturating_sub(uint.U512.from_u64(3)) == uint.U512.from_u64(2)
+    assert uint.U512.MAX.saturating_mul(uint.U512.from_u64(2)) == uint.U512.MAX
+    assert uint.U512.from_u64(6).saturating_mul(uint.U512.from_u64(7)) == uint.U512.from_u64(42)
+}
+
+test "shifts, rotations, bitwise ops, and bit inspection across limb boundaries" {
+    assert uint.U256.ZERO.leading_zeros() == 256
+    assert uint.U256.ZERO.trailing_zeros() == 256
+    assert uint.U256.ZERO.bit_len() == 0
+    assert uint.U256.ZERO.byte_len() == 0
+    assert uint.U256.ZERO.popcount() == 0
+    assert !uint.U256.ZERO.is_power_of_two()
+    assert uint.U256.MAX.leading_zeros() == 0
+    assert uint.U256.MAX.trailing_zeros() == 0
+    assert uint.U256.MAX.bit_len() == 256
+    assert uint.U256.MAX.byte_len() == 32
+    assert uint.U256.MAX.popcount() == 256
+    assert !uint.U256.MAX.is_power_of_two()
+
+    for i in 0..uint.U256.BITS {
+        let p = uint.U256.ONE.shl(i)
+        assert p.bit(i)
+        assert p.clear_bit(i) == uint.U256.ZERO
+        assert uint.U256.ZERO.set_bit(i) == p
+        assert p.leading_zeros() == 255 - i
+        assert p.trailing_zeros() == i
+        assert p.bit_len() == i + 1
+        assert p.byte_len() == (i / 8) + 1
+        assert p.popcount() == 1
+        assert p.is_power_of_two()
+        assert p.shr(i) == uint.U256.ONE
+        assert p.reverse_bits() == uint.U256.ONE.shl(255 - i)
+        assert p.rotate_left(256 - i) == uint.U256.ONE
+        assert uint.U256.ONE.rotate_right(256 - i) == p
+    }
+
+    let s256 = uint.U256.from_limbs(SAMPLE_LIMBS_256)
+    assert uint.U256.MAX.shl(256) == uint.U256.ZERO
+    assert uint.U256.MAX.shl(std.u64.MAX) == uint.U256.ZERO
+    assert uint.U256.MAX.shr(256) == uint.U256.ZERO
+    assert uint.U256.MAX.shr(std.u64.MAX) == uint.U256.ZERO
+    assert uint.U256.ONE.wrapping_shl(257) == uint.U256.from_u64(2)
+    assert uint.U256.from_u64(4).wrapping_shr(257) == uint.U256.from_u64(2)
+    assert s256.checked_shl(65)? == s256.shl(65)
+    assert s256.checked_shr(65)? == s256.shr(65)
+    assert (try uint.U256.ONE.checked_shl(256)) is .Err(_)
+    assert (try uint.U256.ONE.checked_shr(256)) is .Err(_)
+    assert uint.U256.ONE.overflowing_shl(256) == (uint.U256.ONE, true)
+    assert s256.overflowing_shr(256) == (s256, true)
+    assert s256.overflowing_shr(64) == (s256.shr(64), false)
+    assert uint.U256.ONE.rotate_left(std.u64.MAX) == uint.U256.ONE.shl(255)
+    assert uint.U256.ONE.rotate_right(std.u64.MAX) == uint.U256.from_u64(2)
+
+    let a = uint.U256.from_limbs([0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210, 0xaaaa_bbbb_cccc_dddd, 0x1111_2222_3333_4444])
+    let b = uint.U256.from_limbs([0xdead_beef_cafe_babe, 0x0f0f_0f0f_f0f0_f0f0, 0x1357_9bdf_2468_ace0, 0xffff_0000_ffff_0000])
+    assert a.bit_and(a.bit_not()) == uint.U256.ZERO
+    assert a.bit_or(a.bit_not()) == uint.U256.MAX
+    assert a.bit_xor(b).bit_xor(b) == a
+    assert a.bit_and(b).bit_or(a.bit_xor(b)) == a.bit_or(b)
+    assert a.reverse_bits().reverse_bits() == a
+    assert a.swap_bytes().swap_bytes() == a
+
+    // U128 shifts and rotations.
+    let s128 = uint.U128.from_limbs(SAMPLE_LIMBS_128)
+    assert uint.U128.ONE.shl(127).shr(127) == uint.U128.ONE
+    assert uint.U128.MAX.shl(128) == uint.U128.ZERO
+    assert s128.shl(0) == s128
+    assert s128.shr(0) == s128
+    assert uint.U128.ONE.shl(64) == uint.U128.from_halves(1, 0)
+    assert s128.shl(13) == uint.U128.from_limbs([0x68ac_f135_79bd_e000, 0x9753_0eca_8642_0024])
+    assert s128.shr(64) == uint.U128.from_u64(0xfedc_ba98_7654_3210)
+    assert s128.shr(128) == uint.U128.ZERO
+    assert s128.wrapping_shl(128) == s128
+    assert s128.wrapping_shl(129) == s128.shl(1)
+    assert s128.wrapping_shr(128) == s128
+    assert s128.wrapping_shr(65) == s128.shr(65)
+    assert s128.checked_shl(64)? == s128.shl(64)
+    assert (try s128.checked_shl(128)) is .Err(_)
+    assert s128.checked_shr(64)? == s128.shr(64)
+    assert (try s128.checked_shr(128)) is .Err(_)
+    assert s128.overflowing_shl(128) == (s128, true)
+    assert s128.overflowing_shl(64) == (s128.shl(64), false)
+    assert s128.overflowing_shr(128) == (s128, true)
+    assert s128.overflowing_shr(65) == (s128.shr(65), false)
+    assert uint.U128.ONE.rotate_left(0) == uint.U128.ONE
+    assert uint.U128.ONE.rotate_right(0) == uint.U128.ONE
+    assert uint.U128.ONE.rotate_left(1) == uint.U128.from_u64(2)
+    assert uint.U128.ONE.rotate_left(127) == uint.U128.from_halves(0x8000_0000_0000_0000, 0)
+    assert uint.U128.ONE.rotate_right(1) == uint.U128.from_halves(0x8000_0000_0000_0000, 0)
+    assert s128.rotate_left(17).rotate_right(17) == s128
+
+    // U512 bitwise ops, rotations, and shifts across every 64-bit limb boundary.
+    let s512 = uint.U512.from_limbs(SAMPLE_LIMBS_512)
+    assert uint.U512.ONE.shl(511).shr(511) == uint.U512.ONE
+    assert uint.U512.MAX.shl(512) == uint.U512.ZERO
+    assert s512.bit_and(s512.bit_not()) == uint.U512.ZERO
+    assert s512.bit_or(s512.bit_not()) == uint.U512.MAX
+    assert s512.bit_xor(s512.bit_not()) == uint.U512.MAX
+    assert s512.bit_not().bit_not() == s512
+    assert s512.bit_and(uint.U512.ZERO) == uint.U512.ZERO
+    assert s512.bit_or(uint.U512.ZERO) == s512
+    assert s512.bit_xor(uint.U512.ZERO) == s512
+    let p65 = uint.U512.ZERO.set_bit(65)
+    assert p65 == uint.U512.from_limbs([0, 2, 0, 0, 0, 0, 0, 0])
+    assert uint.U512.ONE.shl(65) == p65
+    assert p65.bit(65)
+    assert !p65.bit(64)
+    assert !p65.bit(0)
+    assert p65.clear_bit(65) == uint.U512.ZERO
+    let high_bit = uint.U512.ZERO.set_bit(511)
+    assert high_bit.bit(511)
+    assert high_bit == uint.U512.ONE.shl(511)
+    assert uint.U512.ZERO.trailing_zeros() == 512
+    assert p65.trailing_zeros() == 65
+    assert uint.U512.ZERO.popcount() == 0
+    assert p65.popcount() == 1
+    assert uint.U512.MAX.popcount() == 512
+    assert high_bit.reverse_bits() == uint.U512.ONE
+    assert s512.reverse_bits().reverse_bits() == s512
+    assert uint.U512.ONE.rotate_left(0) == uint.U512.ONE
+    assert uint.U512.ONE.rotate_right(0) == uint.U512.ONE
+    assert uint.U512.ONE.rotate_left(1) == uint.U512.from_u64(2)
+    assert uint.U512.ONE.rotate_left(511) == high_bit
+    assert uint.U512.ONE.rotate_right(1) == high_bit
+    assert high_bit.rotate_left(1) == uint.U512.ONE
+    assert s512.rotate_left(137).rotate_right(137) == s512
+    assert s512.rotate_left(64) == s512.shl(64).bit_or(s512.shr(448))
+
+    let shifts512: Vec<u64> = [0, 1]
+    for word in 1..uint.U512.LIMBS {
+        let base = word * 64
+        shifts512.push(base - 1)
+        shifts512.push(base)
+        shifts512.push(base + 1)
+    }
+    shifts512.push(511)
+    shifts512.push(512)
+    for sh in shifts512 {
+        let got_shl = s512.shl(sh).to_limbs()
+        let got_shr = s512.shr(sh).to_limbs()
+        if sh < uint.U512.BITS {
+            let w = sh / 64
+            let rem = sh % 64
+            for i in 0..uint.U512.LIMBS {
+                let lo = if i >= w { SAMPLE_LIMBS_512[i - w] << rem } else { 0 }
+                let hi = if rem > 0 && i > w { SAMPLE_LIMBS_512[i - w - 1] >> (64 - rem) } else { 0 }
+                assert got_shl[i] == (lo | hi)
+                let rlo = if i + w < uint.U512.LIMBS { SAMPLE_LIMBS_512[i + w] >> rem } else { 0 }
+                let rhi = if rem > 0 && i + w + 1 < uint.U512.LIMBS { SAMPLE_LIMBS_512[i + w + 1] << (64 - rem) } else { 0 }
+                assert got_shr[i] == (rlo | rhi)
+            }
+            assert s512.shl(sh).shr(sh) == s512.bit_and(uint.U512.MAX.shr(sh))
+            assert s512.shr(sh).shl(sh) == s512.bit_and(uint.U512.MAX.shl(sh))
+            assert s512.checked_shl(sh)? == s512.shl(sh)
+            assert s512.checked_shr(sh)? == s512.shr(sh)
+            assert s512.overflowing_shl(sh) == (s512.shl(sh), false)
+            assert s512.overflowing_shr(sh) == (s512.shr(sh), false)
+        } else {
+            assert s512.shl(sh) == uint.U512.ZERO
+            assert s512.shr(sh) == uint.U512.ZERO
+            assert (try s512.checked_shl(sh)) is .Err(_)
+            assert (try s512.checked_shr(sh)) is .Err(_)
+            assert s512.overflowing_shl(sh) == (s512, true)
+            assert s512.overflowing_shr(sh) == (s512, true)
+        }
+        assert s512.wrapping_shl(sh) == s512.shl(sh & 511)
+        assert s512.wrapping_shr(sh) == s512.shr(sh & 511)
+    }
+}
+
+test "wide products, scalar multiplication, and exponentiation boundaries" {
+    // U128.MAX * U128.MAX = 2^256 - 2^129 + 1.
+    assert uint.U128.MAX.mul_wide(uint.U128.MAX) == uint.U256.from_limbs([1, 0, std.u64.MAX - 1, std.u64.MAX])
+    assert uint.U128.MAX.wrapping_mul(uint.U128.MAX) == uint.U128.ONE
+    assert uint.U128.MAX.mul_hi(uint.U128.MAX) == uint.U128.MAX.wrapping_sub(uint.U128.ONE)
+
+    // U256.MAX * U256.MAX = 2^512 - 2^257 + 1.
+    let w256 = uint.U256.MAX.mul_wide(uint.U256.MAX)
+    assert w256.low_u256() == uint.U256.ONE
+    assert w256.high_u256() == uint.U256.MAX.wrapping_sub(uint.U256.ONE)
+    assert uint.U256.MAX.wrapping_mul(uint.U256.MAX) == uint.U256.ONE
+    assert uint.U256.MAX.mul_hi(uint.U256.MAX) == uint.U256.MAX.wrapping_sub(uint.U256.ONE)
+    assert uint.U256.MAX.overflowing_mul(uint.U256.from_u64(2)) == (uint.U256.MAX.wrapping_sub(uint.U256.ONE), true)
+    assert uint.U256.MAX.saturating_mul(uint.U256.from_u64(2)) == uint.U256.MAX
+    assert (try uint.U256.MAX.checked_mul(uint.U256.from_u64(2))) is .Err(_)
+
+    assert uint.U512.MAX.wrapping_mul(uint.U512.MAX) == uint.U512.ONE
+    assert uint.U512.MAX.mul_hi(uint.U512.MAX) == uint.U512.MAX.wrapping_sub(uint.U512.ONE)
+
+    // MAX * MAX_u64 + MAX_u64 = 2^BITS * (2^64 - 1).
+    assert uint.U128.MAX.carrying_mul_u64(std.u64.MAX, std.u64.MAX) == (uint.U128.ZERO, std.u64.MAX)
+    assert uint.U256.MAX.carrying_mul_u64(std.u64.MAX, std.u64.MAX) == (uint.U256.ZERO, std.u64.MAX)
+    assert uint.U512.MAX.carrying_mul_u64(std.u64.MAX, std.u64.MAX) == (uint.U512.ZERO, std.u64.MAX)
+
+    let s128 = uint.U128.from_limbs(SAMPLE_LIMBS_128)
+    let s256 = uint.U256.from_limbs(SAMPLE_LIMBS_256)
+    let s512 = uint.U512.from_limbs(SAMPLE_LIMBS_512)
+    assert s128.carrying_mul_u64(MUL_SCALAR, MUL_CARRY) == (
+        uint.U128.from_limbs([0x1ec7_fe30_35aa_878b, 0x55e8_e283_34da_6465]),
+        0x9d83_75c5_3037_f2ff,
+    )
+    assert s128.wrapping_mul_u64(MUL_SCALAR) == s128.carrying_mul_u64(MUL_SCALAR, 0).0
+    assert s256.carrying_mul_u64(MUL_SCALAR, MUL_CARRY) == (
+        uint.U256.from_limbs([0x1ec7_fe30_35aa_878b, 0x55e8_e283_34da_6465, 0x71ea_8296_d040_fec2, 0xd565_1e74_0772_f9ce]),
+        0x546c_7157_3375_1d0f,
+    )
+    assert s256.wrapping_mul_u64(MUL_SCALAR) == s256.carrying_mul_u64(MUL_SCALAR, 0).0
+    assert s512.carrying_mul_u64(MUL_SCALAR, MUL_CARRY) == (
+        uint.U512.from_limbs([
+            0x1ec7_fe30_35aa_878b, 0x55e8_e283_34da_6465, 0x71ea_8296_d040_fec2, 0xd565_1e74_0772_f9ce,
+            0x02a7_20f7_614d_20bf, 0xfe09_af86_e3b1_6c5f, 0x132c_3fd1_6f2a_dfcd, 0x7866_f945_e0fe_9441,
+        ]),
+        0x899f_7d0d_7e55_2218,
+    )
+    assert s512.wrapping_mul_u64(MUL_SCALAR) == s512.carrying_mul_u64(MUL_SCALAR, 0).0
+
+    assert uint.U128.MAX.mul_add_wide(uint.U128.MAX, uint.U128.MAX) == uint.U256.from_halves(uint.U128.MAX, uint.U128.ZERO)
+    assert uint.U256.MAX.mul_add_wide(uint.U256.MAX, uint.U256.MAX) == uint.U512.from_halves(uint.U256.MAX, uint.U256.ZERO)
+    let a128 = uint.U128.from_halves(0x1122_3344_5566_7788, 0x99aa_bbcc_ddee_ff01)
+    let b128 = uint.U128.from_halves(0x8877_6655_4433_2211, 0x0fed_cba9_8765_4321)
+    assert a128.wrapping_mul_u64(7) == a128.wrapping_mul(uint.U128.from_u64(7))
+    assert uint.U512.from_u128(a128).wrapping_mul_u64(7) == uint.U512.from_u128(a128.wrapping_mul_u64(7))
+    let r128 = b128.wrapping_sub(uint.U128.ONE)
+    assert a128.mul_add_wide(b128, r128).div_rem_u128(b128)? == (a128, r128)
+    assert_div_u128_error(uint.U256.from_halves(b128, uint.U128.ZERO), b128, .Overflow, "div_rem_u128 hi==d")
+
+    // wrapping_pow and checked_pow exact overflow boundaries across all three widths.
+    assert uint.U128.ZERO.wrapping_pow(0) == uint.U128.ONE
+    assert uint.U128.from_u64(3).wrapping_pow(5) == uint.U128.from_u64(243)
+    assert uint.U128.ZERO.checked_pow(0)? == uint.U128.ONE
+    assert uint.U128.ONE.checked_pow(std.u64.MAX)? == uint.U128.ONE
+    assert uint.U128.from_u64(2).checked_pow(7)? == uint.U128.from_u64(128)
+    assert uint.U128.from_u64(2).checked_pow(127)? == uint.U128.ONE.shl(127)
+    assert (try uint.U128.from_u64(2).checked_pow(128)) is .Err(_)
+
+    assert uint.U256.ZERO.wrapping_pow(0) == uint.U256.ONE
+    assert uint.U256.ZERO.wrapping_pow(std.u64.MAX) == uint.U256.ZERO
+    assert uint.U256.ONE.wrapping_pow(std.u64.MAX) == uint.U256.ONE
+    assert uint.U256.MAX.checked_pow(1)? == uint.U256.MAX
+    assert uint.U256.ONE.shl(128).checked_pow(1)? == uint.U256.ONE.shl(128)
+    assert (try uint.U256.ONE.shl(128).checked_pow(2)) is .Err(_)
+    assert uint.U256.from_u64(2).checked_pow(255)? == uint.U256.ONE.shl(255)
+    assert (try uint.U256.from_u64(2).checked_pow(256)) is .Err(_)
+    assert uint.U256.from_u64(2).wrapping_pow(256) == uint.U256.ZERO
+
+    assert uint.U512.ZERO.wrapping_pow(0) == uint.U512.ONE
+    assert uint.U512.ZERO.wrapping_pow(std.u64.MAX) == uint.U512.ZERO
+    assert uint.U512.from_u64(3).wrapping_pow(5) == uint.U512.from_u64(243)
+    assert uint.U512.from_u64(2).checked_pow(9)? == uint.U512.from_u64(512)
+    assert uint.U512.from_u64(2).checked_pow(511)? == uint.U512.ONE.shl(511)
+    assert (try uint.U512.from_u64(2).checked_pow(512)) is .Err(_)
+    assert uint.U512.MAX.checked_pow(1)? == uint.U512.MAX
+    assert (try uint.U512.MAX.checked_pow(2)) is .Err(_)
+}
+
+test "division, Knuth Algorithm D, wide division, and div_ceil boundaries" {
+    assert (try uint.U128.ONE.div_rem(uint.U128.ZERO)) is .Err(_)
+    assert (try uint.U128.ONE.div_rem_u64(0)) is .Err(_)
+    assert (try uint.U128.ONE.div_ceil(uint.U128.ZERO)) is .Err(_)
+    assert (try uint.U256.ONE.div_rem(uint.U256.ZERO)) is .Err(_)
+    assert (try uint.U256.ONE.div(uint.U256.ZERO)) is .Err(_)
+    assert (try uint.U256.ONE.rem(uint.U256.ZERO)) is .Err(_)
+    assert (try uint.U256.ONE.div_rem_u64(0)) is .Err(_)
+    assert (try uint.U256.ONE.div_ceil(uint.U256.ZERO)) is .Err(_)
+    assert (try uint.U512.ONE.div_rem_u64(0)) is .Err(_)
+    assert (try uint.U512.ONE.div_ceil(uint.U512.ZERO)) is .Err(_)
+    assert_div_u128_error(uint.U256.ONE, uint.U128.ZERO, .DivByZero, "div_rem_u128 zero")
+    assert_div_u256_error(uint.U512.ONE, uint.U256.ZERO, .DivByZero, "div_rem_u256 zero")
+
+    assert uint.U256.MAX.div_rem(uint.U256.ONE)? == (uint.U256.MAX, uint.U256.ZERO)
+    assert uint.U256.MAX.div_rem(uint.U256.MAX)? == (uint.U256.ONE, uint.U256.ZERO)
+    assert uint.U256.MAX.div_rem(uint.U256.from_u128(uint.U128.MAX))? == (uint.U256.from_limbs([1, 0, 1, 0]), uint.U256.ZERO)
+
+    assert uint.U128.from_u64(1000).div_rem_u64(7)? == (uint.U128.from_u64(142), 6)
+    assert uint.U256.from_limbs(SAMPLE_LIMBS_256).div_rem_u64(10)? == (
+        uint.U256.from_limbs([0x001d_208a_5a91_2e31, 0x997c_790f_3f08_6b68, 0xe668_1d05_206e_f0a5, 0x0da8_f779_2e16_317f]),
+        5,
+    )
+    assert uint.U512.from_limbs(SAMPLE_LIMBS_512).div_rem_u64(10)? == (
+        uint.U512.from_limbs([
+            0x001d_208a_5a91_2e31, 0x997c_790f_3f08_6b68, 0xe668_1d05_206e_f0a5, 0x0da8_f779_2e16_317f,
+            0x0181_8181_9818_1818, 0x81ef_292f_ea0a_77b0, 0xaaaa_ac5f_947a_e2fc, 0x1644_9317_fab3_12ac,
+        ]),
+        5,
+    )
+
+    // Knuth Algorithm D add-back trigger (Step D6 after 1 Step D3 decrement: qhat0 = 2^64-1 -> D3 2^64-2 -> D6 2^64-3).
+    let adv_v = uint.U256.from_limbs([std.u64.MAX, std.u64.MAX, 0x8000_0000_0000_0000, 0])
+    let adv_u = uint.U256.from_limbs([1, std.u64.MAX, std.u64.MAX - 2, 0x7fff_ffff_ffff_ffff])
+    let (aq, ar) = adv_u.div_rem(adv_v)?
+    assert aq == uint.U256.from_u64(0xffff_ffff_ffff_fffd)
+    assert ar == uint.U256.from_limbs([0xffff_ffff_ffff_fffe, std.u64.MAX, 0x8000_0000_0000_0000, 0])
+    assert ar.lt(adv_v)
+    assert aq.mul_wide(adv_v).wrapping_add(ar.to_u512()) == adv_u.to_u512()
+
+    // Two-limb U256 divisor routes to limb_div_3by2 and hits its u2 == v1 branch (q starts at u64.MAX).
+    let adv2_u = uint.U256.from_limbs([0, 0, 0x8000_0000_0000_0000, 0])
+    let adv2_v = uint.U256.from_limbs([std.u64.MAX, 0x8000_0000_0000_0000, 0, 0])
+    let (aq2, ar2) = adv2_u.div_rem(adv2_v)?
+    assert ar2.lt(adv2_v)
+    assert aq2.mul_wide(adv2_v).wrapping_add(ar2.to_u512()) == adv2_u.to_u512()
+
+    // Three-limb U256 divisor routes to generic Knuth Algorithm D and hits u2 >= vn1 at j = 0.
+    let adv3_u = uint.U256.from_limbs([0, 0, 0, 0x8000_0000_0000_0000])
+    let (aq3, ar3) = adv3_u.div_rem(adv_v)?
+    assert aq3 == uint.U256.from_u64(std.u64.MAX - 1)
+    assert ar3.lt(adv_v)
+    assert aq3.mul_wide(adv_v).wrapping_add(ar3.to_u512()) == adv3_u.to_u512()
+
+    // U256.div_rem_u128: zero dividend, single-limb divisor, a < d, 2-limb exact, and overflow.
+    assert uint.U256.ZERO.div_rem_u128(uint.U128.ONE)? == (uint.U128.ZERO, uint.U128.ZERO)
+    assert uint.U256.from_limbs([0, 0, 1, 0]).div_rem_u128(uint.U128.from_u64(10))? == (
+        uint.U128.from_limbs([0x9999_9999_9999_9999, 0x1999_9999_9999_9999]),
+        uint.U128.from_u64(6),
+    )
+    assert uint.U256.from_u64(100).div_rem_u128(uint.U128.from_halves(1, 0))? == (uint.U128.ZERO, uint.U128.from_u64(100))
+    let d2 = uint.U128.from_halves(0x0000_0001_0000_0000, 0x0000_0002_0000_0003)
+    let qin = uint.U128.from_u64(0x0123_4567_89ab_cdef)
+    let rin = uint.U128.from_u64(0x1234_5678)
+    assert qin.mul_add_wide(d2, rin).div_rem_u128(d2)? == (qin, rin)
+    assert_div_u128_error(uint.U256.from_halves(d2, uint.U128.ZERO), d2, .Overflow, "div_rem_u128 d2 ov")
+
+    // U512.div_rem_u256 exact inverse of mul_wide and Overflow when high >= d.
+    let wa = uint.U256.from_limbs([0x1111_2222_3333_4444, 0x5555_6666_7777_8888, 0x9999_aaaa_bbbb_cccc, 0xdddd_eeee_ffff_0001])
+    let wb = uint.U256.from_limbs([0x0102_0304_0506_0708, 0x090a_0b0c_0d0e_0f10, 0xf1e2_d3c4_b5a6_9788, 0x7654_3210_fedc_ba98])
+    let wr = wb.wrapping_sub(uint.U256.ONE)
+    assert wa.mul_wide(wb).wrapping_add(wr.to_u512()).div_rem_u256(wb)? == (wa, wr)
+    assert_div_u256_error(uint.U512.from_halves(wb, uint.U256.ZERO), wb, .Overflow, "div_rem_u256 hi==d")
+
+    for (num, den, want) in DIV_CEIL_CASES {
+        assert uint.U128.from_u64(num).div_ceil(uint.U128.from_u64(den))? == uint.U128.from_u64(want)
+        assert uint.U256.from_u64(num).div_ceil(uint.U256.from_u64(den))? == uint.U256.from_u64(want)
+        assert uint.U512.from_u64(num).div_ceil(uint.U512.from_u64(den))? == uint.U512.from_u64(want)
+    }
+    assert uint.U256.MAX.div_ceil(uint.U256.ONE)? == uint.U256.MAX
+    assert uint.U256.MAX.div_ceil(uint.U256.from_u64(2))? == uint.U256.ONE.shl(255)
+}
+
+test "adversarial division, 3-by-2 u2==v1, and Karatsuba isqrt edges" {
+    // Reciprocal and single-limb division boundaries (2^63, 2^63+1, 10^19, u64.MAX).
+    for d in SPECIAL_DIVISORS {
+        let (q128, r128) = uint.U128.MAX.div_rem_u64(d)?
+        assert r128 < d
+        assert q128.carrying_mul_u64(d, r128) == (uint.U128.MAX, 0)
+        let (q256, r256) = uint.U256.MAX.div_rem_u64(d)?
+        assert r256 < d
+        assert q256.carrying_mul_u64(d, r256) == (uint.U256.MAX, 0)
+        let (q512, r512) = uint.U512.MAX.div_rem_u64(d)?
+        assert r512 < d
+        assert q512.carrying_mul_u64(d, r512) == (uint.U512.MAX, 0)
+    }
+
+    // Adversarial 2-by-2 (U128) sh == 0 and sh == 63 divisors, plus an explicit 1-step qhat decrement
+    // ((u64.MAX, 0) / (1, 1): normalized qhat = u64.MAX, exact q = u64.MAX - 1, r = 2; for U128
+    // 2-by-2, qhat - q <= 1 across all sh in 1..64 because qhat * v0 < 2^127 <= v1 * 2^64).
+    let (dq_dec, dr_dec) = uint.U128.from_halves(std.u64.MAX, 0).div_rem(uint.U128.from_halves(1, 1))?
+    assert dq_dec == uint.U128.from_u64(std.u64.MAX - 1)
+    assert dr_dec == uint.U128.from_u64(2)
+    for (hi, lo) in ADVERSARIAL_DIV_128 {
+        let b = uint.U128.from_halves(hi, lo)
+        for a in [uint.U128.MAX, uint.U128.MAX.wrapping_sub(uint.U128.ONE), b.wrapping_add(uint.U128.ONE)] {
+            let (q, r) = a.div_rem(b)?
+            assert r.lt(b)
+            assert q.mul_add_wide(b, r) == a.to_u256()
+        }
+        // Trigger limb_div_3by2 u2 == v1 in U256.div_rem_u128.
+        let w_edge = uint.U256.from_halves(b.wrapping_sub(uint.U128.ONE), uint.U128.MAX)
+        let (wq, wr) = w_edge.div_rem_u128(b)?
+        assert wr.lt(b)
+        assert wq.mul_add_wide(b, wr) == w_edge
+    }
+
+    // Adversarial U256 4-by-4 and 4-by-2 (both sh == 0 and sh == 63).
+    for limbs in ADVERSARIAL_DIV_256 {
+        let b = uint.U256.from_limbs(limbs)
+        let (q, r) = uint.U256.MAX.div_rem(b)?
+        assert r.lt(b)
+        assert q.mul_add_wide(b, r) == uint.U256.MAX.to_u512()
+    }
+
+    assert uint.U256.ZERO.isqrt() == uint.U256.ZERO
+    assert uint.U256.ONE.isqrt() == uint.U256.ONE
+    assert uint.U256.from_u64(3).isqrt() == uint.U256.ONE
+    assert uint.U256.from_u64(4).isqrt() == uint.U256.from_u64(2)
+    assert uint.U128.MAX.isqrt() == uint.U128.from_u64(std.u64.MAX)
+    assert uint.U256.MAX.isqrt() == uint.U256.from_u128(uint.U128.MAX)
+    assert uint.U512.MAX.isqrt() == uint.U512.from_u256(uint.U256.MAX)
+
+    let root = uint.U256.from_u128(uint.U128.from_halves(0x9876_5432_10fe_dcba, 0x1234_5678_9abc_def0))
+    let sq = root.checked_mul(root)?
+    assert sq.wrapping_sub(uint.U256.ONE).isqrt() == root.wrapping_sub(uint.U256.ONE)
+    assert sq.isqrt() == root
+    assert sq.wrapping_add(uint.U256.ONE).isqrt() == root
+
+    // Exactness across bit-length transitions from 63 through 255.
+    for bit in ISQRT_TRANSITION_BITS {
+        let p = uint.U256.ONE.shl(bit)
+        for v in [p.wrapping_sub(uint.U256.ONE), p, p.wrapping_add(uint.U256.ONE)] {
+            let s = v.isqrt()
+            let s1 = s.wrapping_add(uint.U256.ONE)
+            assert s.mul_wide(s).le(v.to_u512())
+            assert s1.mul_wide(s1).gt(v.to_u512())
+        }
+    }
+
+    // Zimmermann Karatsuba isqrt exact squares and clamping edges across U128 and U512.
+    for r in ISQRT_ROOTS_128 {
+        let r128 = uint.U128.from_u64(r)
+        let sq128 = r128.checked_mul(r128)?
+        assert sq128.wrapping_sub(uint.U128.ONE).isqrt() == r128.wrapping_sub(uint.U128.ONE)
+        assert sq128.isqrt() == r128
+        assert sq128.wrapping_add(uint.U128.ONE).isqrt() == r128
+    }
+    for r256 in [uint.U256.from_u128(uint.U128.MAX), uint.U256.MAX] {
+        let sq512 = r256.mul_wide(r256)
+        assert sq512.wrapping_sub(uint.U512.ONE).isqrt() == r256.wrapping_sub(uint.U256.ONE).to_u512()
+        assert sq512.isqrt() == r256.to_u512()
+        assert sq512.wrapping_add(uint.U512.ONE).isqrt() == r256.to_u512()
+    }
+}
+
+test "zero-allocation budget covers pipelines, arithmetic, division, isqrt, shifts, and codecs" {
+    let a128 = uint.U128.from_halves(0x1122_3344_5566_7788, 0x99aa_bbcc_ddee_ff01)
+    let b128 = uint.U128.from_halves(0x0001_0002_0003_0004, 0x0506_0708_090a_0b0c)
+    let a256 = uint.U256.from_limbs([0x1234_5678_9abc_def0, 0xfedc_ba98_7654_3210, 0x0011_2233_4455_6677, 0x0000_0000_8899_aabb])
+    let b256 = uint.U256.from_limbs([0xdead_beef_0000_0001, 0x0102_0304_0506_0708, 0, 0])
+    let a512 = uint.U512.from_limbs(SAMPLE_LIMBS_512)
+    let b512 = uint.U512.from_u256(b256)
+
+    let (parsed, prod, dlen) = budget_u256_pipeline(a256, b256)?
+    assert parsed == a256
+    assert prod == a256.mul_wide(b256)
+    assert dlen == std.text.show(a256).len()
+
+    let (tag128, round512, h0) = budget_all_widths_pipeline(a128, b128, a256, b256)?
+    assert tag128 == a128.bit_xor(b128.wrapping_sub(uint.U128.ONE)).bit_xor(a128.isqrt())
+    assert round512 == a256.to_u512()
+    assert h0 == '0'
+
+    let (rt128, rt256, rt512) = budget_add_sub(a128, b128, a256, b256, a512, b512)?
+    assert rt128 == a128.wrapping_add(uint.U128.from_u64(2)).abs_diff(a128.wrapping_neg())
+    assert rt256 == a256
+    assert rt512 == a512
+
+    let (mw1, mw2, mw3) = budget_mul_wide(a128, b128, a256, b256, a512, b512)
+    assert mw1 == a128.mul_add_wide(b128, uint.U128.ONE)
+    assert mw2 == a256.mul_add_wide(b256, a128.carrying_mul_u64(MUL_SCALAR, MUL_CARRY).0.to_u256())
+    assert mw3 == a512.mul_hi(b512).bit_xor(a512.carrying_mul_u64(MUL_SCALAR, 0).0).bit_xor(a256.mul_hi(b256).to_u512())
+
+    let (dq1, dq2, dq3) = budget_div_rem(a128, b128, a256, b256, a512, b512)?
+    assert dq1 == a128.div(b128)?.div_rem_u64(7)?.0.bit_xor(a128.div_ceil(b128)?).bit_xor(a128)
+    assert dq2 == a256.div(b256)?.div_rem_u64(10)?.0.bit_xor(a256)
+    assert dq3 == a512.div(b512)?.div_rem_u64(10)?.0
+
+    let (ip1, ip2, ip3) = budget_isqrt_and_pow(a128, a256, a512)?
+    assert ip1 == a128.isqrt().bit_xor(uint.U128.from_u64(3).checked_pow(19)?)
+    assert ip2 == a256.isqrt().bit_xor(uint.U256.from_u64(5).wrapping_pow(37))
+    assert ip3 == a512.isqrt().bit_xor(uint.U512.ONE.shl(511))
+
+    // Exact fixture sum: 65 (x1 popcount) + 0 (x2 leading_zeros) + 2 (x3 trailing_zeros).
+    assert budget_shifts_and_bits(a128, a256, a512)? == 67
+
+    let (bc1, bc2, bc3) = budget_byte_codecs(a128, a256, a512)?
+    assert bc1 == a128
+    assert bc2 == a256
+    assert bc3 == a512
+
+    let (fn1, fn2, fn3) = budget_format_text(a128, a256, a512)?
+    assert fn1 == std.text.show(a128).len()
+    assert fn2 == 56
+    assert fn3 == std.text.show(a512).len()
+
+    let (pt1, pt2, pt3) = budget_parse_text(U128_MAX_DEC, "deadBEEF0123456789abcdef", "ZZ")?
+    assert pt1 == uint.U128.MAX
+    assert pt2 == uint.U256.parse_hex("deadBEEF0123456789abcdef")?
+    assert pt3 == uint.U512.from_u64(35 * 36 + 35)
+}
+
+// Seeded property tests
+test "seeded add, sub, carry, borrow, neg, and abs_diff match BigInt" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let zero = std.bigint.BigInt.zero()
+    let one = std.bigint.BigInt.one()
+    let mod128 = two_pow_big(128)
+    let max128 = mod128.sub(one)
+    let mod256 = two_pow_big(256)
+    let max256 = mod256.sub(one)
+    let mod512 = two_pow_big(512)
+    let max512 = mod512.sub(one)
+
+    for _ in 0..32 {
+        let cin = t.bool()
+        let bc = if cin { one } else { zero }
+
+        let a1 = pick_u128(mut t)
+        let b1 = pick_u128(mut t)
+        let ba1 = limbs_to_big(a1.limbs)
+        let bb1 = limbs_to_big(b1.limbs)
+        let sum1 = ba1.add(bb1)
+        let sum1c = sum1.add(bc)
+        let (ca1, co1) = a1.carrying_add(b1, cin)
+        assert limbs_to_big(ca1.limbs) == sum1c.bit_and(max128)
+        assert co1 == (sum1c.cmp(max128) is .Greater)
+        let ov_a1 = sum1.cmp(max128) is .Greater
+        let (oa1, oaf1) = a1.overflowing_add(b1)
+        assert oaf1 == ov_a1
+        assert a1.wrapping_add(b1) == oa1
+        assert limbs_to_big(oa1.limbs) == sum1.bit_and(max128)
+        assert a1.saturating_add(b1) == (if ov_a1 { uint.U128.MAX } else { oa1 })
+        if ov_a1 { assert (try a1.checked_add(b1)) is .Err(_) } else { assert a1.checked_add(b1)? == oa1 }
+        let rhs1 = bb1.add(bc)
+        let bo1_want = ba1.cmp(rhs1) is .Less
+        let (bs1, bo1) = a1.borrowing_sub(b1, cin)
+        assert bo1 == bo1_want
+        assert limbs_to_big(bs1.limbs) == (if bo1_want { ba1.add(mod128).sub(rhs1) } else { ba1.sub(rhs1) })
+        let ov_s1 = ba1.cmp(bb1) is .Less
+        let (os1, osf1) = a1.overflowing_sub(b1)
+        assert osf1 == ov_s1
+        assert a1.wrapping_sub(b1) == os1
+        assert limbs_to_big(os1.limbs) == (if ov_s1 { ba1.add(mod128).sub(bb1) } else { ba1.sub(bb1) })
+        assert a1.saturating_sub(b1) == (if ov_s1 { uint.U128.ZERO } else { os1 })
+        if ov_s1 { assert (try a1.checked_sub(b1)) is .Err(_) } else { assert a1.checked_sub(b1)? == os1 }
+        let (on1, onf1) = a1.overflowing_neg()
+        assert onf1 == !a1.is_zero()
+        assert a1.wrapping_neg() == on1
+        let on1_big = limbs_to_big(on1.limbs)
+        if a1.is_zero() { assert on1_big == zero } else { assert on1_big == mod128.sub(ba1) }
+        if a1.is_zero() { assert a1.checked_neg()? == uint.U128.ZERO } else { assert (try a1.checked_neg()) is .Err(_) }
+        assert limbs_to_big(a1.abs_diff(b1).limbs) == ba1.sub(bb1).abs()
+
+        let a2 = pick_u256(mut t)
+        let b2 = pick_u256(mut t)
+        let ba2 = limbs_to_big(a2.limbs)
+        let bb2 = limbs_to_big(b2.limbs)
+        let sum2c = ba2.add(bb2).add(bc)
+        let (ca2, co2) = a2.carrying_add(b2, cin)
+        assert limbs_to_big(ca2.limbs) == sum2c.bit_and(max256)
+        assert co2 == (sum2c.cmp(max256) is .Greater)
+        let rhs2 = bb2.add(bc)
+        let bo2_want = ba2.cmp(rhs2) is .Less
+        let (bs2, bo2) = a2.borrowing_sub(b2, cin)
+        assert bo2 == bo2_want
+        assert limbs_to_big(bs2.limbs) == (if bo2_want { ba2.add(mod256).sub(rhs2) } else { ba2.sub(rhs2) })
+        let (on2, onf2) = a2.overflowing_neg()
+        assert onf2 == !a2.is_zero()
+        let on2_big = limbs_to_big(on2.limbs)
+        if a2.is_zero() { assert on2_big == zero } else { assert on2_big == mod256.sub(ba2) }
+        assert limbs_to_big(a2.abs_diff(b2).limbs) == ba2.sub(bb2).abs()
+
+        let a3 = pick_u512(mut t)
+        let b3 = pick_u512(mut t)
+        let ba3 = limbs_to_big(a3.limbs)
+        let bb3 = limbs_to_big(b3.limbs)
+        let sum3 = ba3.add(bb3)
+        let sum3c = sum3.add(bc)
+        let (ca3, co3) = a3.carrying_add(b3, cin)
+        assert limbs_to_big(ca3.limbs) == sum3c.bit_and(max512)
+        assert co3 == (sum3c.cmp(max512) is .Greater)
+        let ov_a3 = sum3.cmp(max512) is .Greater
+        let (oa3, oaf3) = a3.overflowing_add(b3)
+        assert oaf3 == ov_a3
+        assert limbs_to_big(oa3.limbs) == sum3.bit_and(max512)
+        assert a3.saturating_add(b3) == (if ov_a3 { uint.U512.MAX } else { oa3 })
+        if ov_a3 { assert (try a3.checked_add(b3)) is .Err(_) } else { assert a3.checked_add(b3)? == oa3 }
+        let rhs3 = bb3.add(bc)
+        let bo3_want = ba3.cmp(rhs3) is .Less
+        let (bs3, bo3) = a3.borrowing_sub(b3, cin)
+        assert bo3 == bo3_want
+        assert limbs_to_big(bs3.limbs) == (if bo3_want { ba3.add(mod512).sub(rhs3) } else { ba3.sub(rhs3) })
+        let ov_s3 = ba3.cmp(bb3) is .Less
+        let (os3, osf3) = a3.overflowing_sub(b3)
+        assert osf3 == ov_s3
+        assert limbs_to_big(os3.limbs) == (if ov_s3 { ba3.add(mod512).sub(bb3) } else { ba3.sub(bb3) })
+        assert a3.saturating_sub(b3) == (if ov_s3 { uint.U512.ZERO } else { os3 })
+        if ov_s3 { assert (try a3.checked_sub(b3)) is .Err(_) } else { assert a3.checked_sub(b3)? == os3 }
+        let (on3, onf3) = a3.overflowing_neg()
+        assert onf3 == !a3.is_zero()
+        let on3_big = limbs_to_big(on3.limbs)
+        if a3.is_zero() { assert on3_big == zero } else { assert on3_big == mod512.sub(ba3) }
+        assert limbs_to_big(a3.abs_diff(b3).limbs) == ba3.sub(bb3).abs()
+    }
+}
+
+test "seeded multiplication, wide products, and scalar mul match BigInt" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let one = std.bigint.BigInt.one()
+    let max128 = two_pow_big(128).sub(one)
+    let max256 = two_pow_big(256).sub(one)
+    let max512 = two_pow_big(512).sub(one)
+
+    for _ in 0..32 {
+        let m = pick_limb(mut t)
+        let c = pick_limb(mut t)
+        let bm = std.bigint.BigInt.from_u64(m)
+        let bc = std.bigint.BigInt.from_u64(c)
+
+        let a1 = pick_u128(mut t)
+        let b1 = pick_u128(mut t)
+        let d1 = pick_u128(mut t)
+        let ba1 = limbs_to_big(a1.limbs)
+        let bb1 = limbs_to_big(b1.limbs)
+        let p1 = ba1.mul(bb1)
+        let w1 = a1.mul_wide(b1)
+        assert limbs_to_big(w1.limbs) == p1
+        assert limbs_to_big(a1.mul_add_wide(b1, d1).limbs) == p1.add(limbs_to_big(d1.limbs))
+        assert a1.wrapping_mul(b1) == w1.low_u128()
+        assert a1.mul_hi(b1) == w1.high_u128()
+        let ov1 = p1.cmp(max128) is .Greater
+        assert a1.overflowing_mul(b1) == (w1.low_u128(), ov1)
+        assert a1.saturating_mul(b1) == (if ov1 { uint.U128.MAX } else { w1.low_u128() })
+        if ov1 { assert (try a1.checked_mul(b1)) is .Err(_) } else { assert a1.checked_mul(b1)? == w1.low_u128() }
+        let sp1 = ba1.mul(bm).add(bc)
+        let (cm1, cc1) = a1.carrying_mul_u64(m, c)
+        assert limbs_to_big(cm1.limbs) == sp1.bit_and(max128)
+        assert std.bigint.BigInt.from_u64(cc1) == sp1.shr(128)
+        assert limbs_to_big(a1.wrapping_mul_u64(m).limbs) == ba1.mul(bm).bit_and(max128)
+
+        let a2 = pick_u256(mut t)
+        let b2 = pick_u256(mut t)
+        let d2 = pick_u256(mut t)
+        let ba2 = limbs_to_big(a2.limbs)
+        let bb2 = limbs_to_big(b2.limbs)
+        let p2 = ba2.mul(bb2)
+        let w2 = a2.mul_wide(b2)
+        assert limbs_to_big(w2.limbs) == p2
+        assert limbs_to_big(a2.mul_add_wide(b2, d2).limbs) == p2.add(limbs_to_big(d2.limbs))
+        assert a2.mul_hi(b2) == w2.high_u256()
+        let ov2 = p2.cmp(max256) is .Greater
+        assert a2.overflowing_mul(b2) == (w2.low_u256(), ov2)
+        assert a2.saturating_mul(b2) == (if ov2 { uint.U256.MAX } else { w2.low_u256() })
+        if ov2 { assert (try a2.checked_mul(b2)) is .Err(_) } else { assert a2.checked_mul(b2)? == w2.low_u256() }
+        let sp2 = ba2.mul(bm).add(bc)
+        let (cm2, cc2) = a2.carrying_mul_u64(m, c)
+        assert limbs_to_big(cm2.limbs) == sp2.bit_and(max256)
+        assert std.bigint.BigInt.from_u64(cc2) == sp2.shr(256)
+        assert limbs_to_big(a2.wrapping_mul_u64(m).limbs) == ba2.mul(bm).bit_and(max256)
+
+        let a3 = pick_u512(mut t)
+        let b3 = pick_u512(mut t)
+        let ba3 = limbs_to_big(a3.limbs)
+        let p3 = ba3.mul(limbs_to_big(b3.limbs))
+        let lo3 = a3.wrapping_mul(b3)
+        assert limbs_to_big(lo3.limbs) == p3.bit_and(max512)
+        assert limbs_to_big(a3.mul_hi(b3).limbs) == p3.shr(512)
+        let ov3 = p3.cmp(max512) is .Greater
+        assert a3.overflowing_mul(b3) == (lo3, ov3)
+        assert a3.saturating_mul(b3) == (if ov3 { uint.U512.MAX } else { lo3 })
+        if ov3 { assert (try a3.checked_mul(b3)) is .Err(_) } else { assert a3.checked_mul(b3)? == lo3 }
+        let sp3 = ba3.mul(bm).add(bc)
+        let (cm3, cc3) = a3.carrying_mul_u64(m, c)
+        assert limbs_to_big(cm3.limbs) == sp3.bit_and(max512)
+        assert std.bigint.BigInt.from_u64(cc3) == sp3.shr(512)
+        assert limbs_to_big(a3.wrapping_mul_u64(m).limbs) == ba3.mul(bm).bit_and(max512)
+    }
+}
+
+test "seeded division, wide division, and div_ceil match BigInt" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let one = std.bigint.BigInt.one()
+
+    for _ in 0..32 {
+        let d64 = pick_limb(mut t)
+        let bd64 = std.bigint.BigInt.from_u64(d64)
+
+        let a1 = pick_u128(mut t)
+        let b1 = pick_u128(mut t)
+        let ba1 = limbs_to_big(a1.limbs)
+        if d64 == 0 {
+            assert (try a1.div_rem_u64(0)) is .Err(_)
+        } else {
+            let (q, r) = a1.div_rem_u64(d64)?
+            let (bq, br) = ba1.div_rem(bd64)?
+            assert limbs_to_big(q.limbs) == bq
+            assert std.bigint.BigInt.from_u64(r) == br
+        }
+        if b1.is_zero() {
+            assert (try a1.div_rem(b1)) is .Err(_)
+            assert_div_u128_error(a1.to_u256(), b1, .DivByZero, "seeded div_rem_u128 dbz")
+        } else {
+            let (q, r) = a1.div_rem(b1)?
+            let bb1 = limbs_to_big(b1.limbs)
+            let (bq, br) = ba1.div_rem(bb1)?
+            assert limbs_to_big(q.limbs) == bq
+            assert limbs_to_big(r.limbs) == br
+            assert a1.div(b1)? == q
+            assert a1.rem(b1)? == r
+            let ceil_want = if br.is_zero() { bq } else { bq.add(one) }
+            assert limbs_to_big(a1.div_ceil(b1)?.limbs) == ceil_want
+            let rem_in = pick_u128(mut t).rem(b1)?
+            let wide1 = a1.mul_add_wide(b1, rem_in)
+            let (wq1, wr1) = wide1.div_rem_u128(b1)?
+            let (bwq1, bwr1) = limbs_to_big(wide1.limbs).div_rem(bb1)?
+            assert limbs_to_big(wq1.limbs) == bwq1
+            assert limbs_to_big(wr1.limbs) == bwr1
+            assert (wq1, wr1) == (a1, rem_in)
+            assert_div_u128_error(uint.U256.from_halves(b1, a1), b1, .Overflow, "seeded div_rem_u128 ov")
+        }
+
+        let a2 = pick_u256(mut t)
+        let b2 = pick_u256(mut t)
+        let ba2 = limbs_to_big(a2.limbs)
+        if d64 != 0 {
+            let (q, r) = a2.div_rem_u64(d64)?
+            let (bq, br) = ba2.div_rem(bd64)?
+            assert limbs_to_big(q.limbs) == bq
+            assert std.bigint.BigInt.from_u64(r) == br
+        }
+        if b2.is_zero() {
+            assert (try a2.div_rem(b2)) is .Err(_)
+            assert_div_u256_error(a2.to_u512(), b2, .DivByZero, "seeded div_rem_u256 dbz")
+        } else {
+            let (q, r) = a2.div_rem(b2)?
+            let bb2 = limbs_to_big(b2.limbs)
+            let (bq, br) = ba2.div_rem(bb2)?
+            assert limbs_to_big(q.limbs) == bq
+            assert limbs_to_big(r.limbs) == br
+            let ceil_want = if br.is_zero() { bq } else { bq.add(one) }
+            assert limbs_to_big(a2.div_ceil(b2)?.limbs) == ceil_want
+            let rem_in = pick_u256(mut t).rem(b2)?
+            let wide2 = a2.mul_add_wide(b2, rem_in)
+            let (wq2, wr2) = wide2.div_rem_u256(b2)?
+            let (bwq2, bwr2) = limbs_to_big(wide2.limbs).div_rem(bb2)?
+            assert limbs_to_big(wq2.limbs) == bwq2
+            assert limbs_to_big(wr2.limbs) == bwr2
+            assert (wq2, wr2) == (a2, rem_in)
+            assert_div_u256_error(uint.U512.from_halves(b2, a2), b2, .Overflow, "seeded div_rem_u256 ov")
+        }
+
+        let a3 = pick_u512(mut t)
+        let b3 = pick_u512(mut t)
+        let ba3 = limbs_to_big(a3.limbs)
+        if d64 != 0 {
+            let (q, r) = a3.div_rem_u64(d64)?
+            let (bq, br) = ba3.div_rem(bd64)?
+            assert limbs_to_big(q.limbs) == bq
+            assert std.bigint.BigInt.from_u64(r) == br
+        }
+        if !b3.is_zero() {
+            let (q, r) = a3.div_rem(b3)?
+            let (bq, br) = ba3.div_rem(limbs_to_big(b3.limbs))?
+            assert limbs_to_big(q.limbs) == bq
+            assert limbs_to_big(r.limbs) == br
+            assert a3.div(b3)? == q
+            assert a3.rem(b3)? == r
+            let ceil_want = if br.is_zero() { bq } else { bq.add(one) }
+            assert limbs_to_big(a3.div_ceil(b3)?.limbs) == ceil_want
+        }
+    }
+}
+
+test "seeded isqrt and exponentiation match BigInt" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let one = std.bigint.BigInt.one()
+    let max128 = two_pow_big(128).sub(one)
+    let max256 = two_pow_big(256).sub(one)
+    let max512 = two_pow_big(512).sub(one)
+
+    for trial in 0..32 {
+        let a1 = pick_u128(mut t)
+        let a2 = pick_u256(mut t)
+        let a3 = pick_u512(mut t)
+        assert_isqrt_bounds(a1.isqrt().limbs, a1.limbs, "U128 isqrt #${trial}")
+        assert_isqrt_bounds(a2.isqrt().limbs, a2.limbs, "U256 isqrt #${trial}")
+        assert_isqrt_bounds(a3.isqrt().limbs, a3.limbs, "U512 isqrt #${trial}")
+
+        let base_u = if t.pick(2) == 0 {
+            t.pick(17)
+        } else {
+            pick_limb(mut t)
+        }
+        let exp = t.pick(10)
+        let bp = std.bigint.BigInt.from_u64(base_u).pow(exp.to_u32())
+
+        let b1 = uint.U128.from_u64(base_u)
+        assert limbs_to_big(b1.wrapping_pow(exp).limbs) == bp.bit_and(max128)
+        if bp.cmp(max128) is .Greater {
+            assert (try b1.checked_pow(exp)) is .Err(_)
+        } else {
+            assert limbs_to_big(b1.checked_pow(exp)?.limbs) == bp
+        }
+
+        let b2 = uint.U256.from_u64(base_u)
+        assert limbs_to_big(b2.wrapping_pow(exp).limbs) == bp.bit_and(max256)
+        if bp.cmp(max256) is .Greater {
+            assert (try b2.checked_pow(exp)) is .Err(_)
+        } else {
+            assert limbs_to_big(b2.checked_pow(exp)?.limbs) == bp
+        }
+
+        let b3 = uint.U512.from_u64(base_u)
+        assert limbs_to_big(b3.wrapping_pow(exp).limbs) == bp.bit_and(max512)
+        if bp.cmp(max512) is .Greater {
+            assert (try b3.checked_pow(exp)) is .Err(_)
+        } else {
+            assert limbs_to_big(b3.checked_pow(exp)?.limbs) == bp
+        }
+    }
+}
+
+test "seeded shifts, rotations, bitwise ops, and bit inspection match bit-index model" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for trial in 0..24 {
+        let a1 = pick_u128(mut t)
+        let b1 = pick_u128(mut t)
+        let sh1 = pick_shift(mut t, 128)
+        let idx1 = t.pick(128)
+        assert_bit_stats(a1.limbs, a1.leading_zeros(), a1.trailing_zeros(), a1.popcount(), a1.bit_len(), a1.byte_len(), "U128 #${trial}")
+        assert a1.is_power_of_two() == (a1.popcount() == 1)
+        assert_shift_bits(a1.limbs, a1.shl(sh1).limbs, a1.shr(sh1).limbs, a1.rotate_left(sh1).limbs, a1.rotate_right(sh1).limbs, a1.reverse_bits().limbs, sh1, "U128 #${trial}")
+        assert a1.wrapping_shl(sh1) == a1.shl(sh1 & 127)
+        assert a1.wrapping_shr(sh1) == a1.shr(sh1 & 127)
+        assert a1.overflowing_shl(sh1) == (a1.shl(sh1 & 127), sh1 >= 128)
+        assert a1.overflowing_shr(sh1) == (a1.shr(sh1 & 127), sh1 >= 128)
+        if sh1 >= 128 {
+            assert (try a1.checked_shl(sh1)) is .Err(_)
+            assert (try a1.checked_shr(sh1)) is .Err(_)
+        } else {
+            assert a1.checked_shl(sh1)? == a1.shl(sh1)
+            assert a1.checked_shr(sh1)? == a1.shr(sh1)
+        }
+        let set1 = a1.set_bit(idx1)
+        let clr1 = a1.clear_bit(idx1)
+        let and1 = a1.bit_and(b1)
+        let or1 = a1.bit_or(b1)
+        let xor1 = a1.bit_xor(b1)
+        let not1 = a1.bit_not()
+        for i in 0..128 {
+            let ab = limb_bit(a1.limbs, i)
+            let bb = limb_bit(b1.limbs, i)
+            let want_clr = i != idx1 && ab
+            let want_and = ab && bb
+            assert a1.bit(i) == ab
+            assert limb_bit(set1.limbs, i) == (i == idx1 || ab)
+            assert limb_bit(clr1.limbs, i) == want_clr
+            assert limb_bit(and1.limbs, i) == want_and
+            assert limb_bit(or1.limbs, i) == (ab || bb)
+            assert limb_bit(xor1.limbs, i) == (ab != bb)
+            assert limb_bit(not1.limbs, i) == !ab
+        }
+
+        let a2 = pick_u256(mut t)
+        let sh2 = pick_shift(mut t, 256)
+        assert_bit_stats(a2.limbs, a2.leading_zeros(), a2.trailing_zeros(), a2.popcount(), a2.bit_len(), a2.byte_len(), "U256 #${trial}")
+        assert_shift_bits(a2.limbs, a2.shl(sh2).limbs, a2.shr(sh2).limbs, a2.rotate_left(sh2).limbs, a2.rotate_right(sh2).limbs, a2.reverse_bits().limbs, sh2, "U256 #${trial}")
+        assert a2.wrapping_shl(sh2) == a2.shl(sh2 & 255)
+        assert a2.wrapping_shr(sh2) == a2.shr(sh2 & 255)
+        assert a2.overflowing_shl(sh2) == (a2.shl(sh2 & 255), sh2 >= 256)
+        assert a2.overflowing_shr(sh2) == (a2.shr(sh2 & 255), sh2 >= 256)
+
+        let a3 = pick_u512(mut t)
+        let sh3 = pick_shift(mut t, 512)
+        assert_bit_stats(a3.limbs, a3.leading_zeros(), a3.trailing_zeros(), a3.popcount(), a3.bit_len(), a3.byte_len(), "U512 #${trial}")
+        assert_shift_bits(a3.limbs, a3.shl(sh3).limbs, a3.shr(sh3).limbs, a3.rotate_left(sh3).limbs, a3.rotate_right(sh3).limbs, a3.reverse_bits().limbs, sh3, "U512 #${trial}")
+        assert a3.wrapping_shl(sh3) == a3.shl(sh3 & 511)
+        assert a3.wrapping_shr(sh3) == a3.shr(sh3 & 511)
+        assert a3.overflowing_shl(sh3) == (a3.shl(sh3 & 511), sh3 >= 512)
+        assert a3.overflowing_shr(sh3) == (a3.shr(sh3 & 511), sh3 >= 512)
+    }
+}
+
+test "seeded byte codecs, slice lengths, and sentinel buffers preserve exact invariants" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for trial in 0..32 {
+        let sentinel = t.uint_span(1, 255).to_u8()
+        let raw: [u8; 68] = [0; 68]
+        for i in 0..raw.len() { raw[i] = t.pick(256).to_u8() }
+
+        let a1 = pick_u128(mut t)
+        let be1 = a1.to_be_bytes()
+        let le1 = a1.to_le_bytes()
+        for i in 0..be1.len() { assert be1[i] == le1[be1.len() - 1 - i] }
+        assert uint.U128.from_be_bytes(be1) == a1
+        assert uint.U128.from_le_bytes(le1) == a1
+        assert uint.U128.from_le_bytes(be1) == a1.swap_bytes()
+        assert_write_under(.W128(a1), .Big, 15, sentinel, "U128 be #${trial}")
+        assert_write_under(.W128(a1), .Little, 15, sentinel, "U128 le #${trial}")
+        let l1 = t.pick(21)
+        if l1 <= 16 {
+            let p_be: [u8; 16] = [0; 16]
+            let p_le: [u8; 16] = [0; 16]
+            for i in 0..l1 {
+                p_be[16 - l1 + i] = raw[i]
+                p_le[i] = raw[i]
+            }
+            assert uint.U128.from_be_slice(raw[0..l1])? == uint.U128.from_be_bytes(p_be)
+            assert uint.U128.from_le_slice(raw[0..l1])? == uint.U128.from_le_bytes(p_le)
+        } else {
+            assert (try uint.U128.from_be_slice(raw[0..l1])) is .Err(_)
+            assert (try uint.U128.from_le_slice(raw[0..l1])) is .Err(_)
+        }
+        if l1 != 16 {
+            let want_at = if l1 < 16 { l1 } else { 16 }
+            assert_exact_slice_malformed(raw[0..l1], .W128, .Big, want_at, "U128 exact be #${trial}")
+            assert_exact_slice_malformed(raw[0..l1], .W128, .Little, want_at, "U128 exact le #${trial}")
+        }
+
+        let a2 = pick_u256(mut t)
+        assert_write_under(.W256(a2), .Big, 31, sentinel, "U256 be #${trial}")
+        let l2 = t.pick(37)
+        if l2 != 32 {
+            let want_at = if l2 < 32 { l2 } else { 32 }
+            assert_exact_slice_malformed(raw[0..l2], .W256, .Big, want_at, "U256 exact #${trial}")
+        }
+
+        let a3 = pick_u512(mut t)
+        let be3 = a3.to_be_bytes()
+        let le3 = a3.to_le_bytes()
+        for i in 0..be3.len() { assert be3[i] == le3[be3.len() - 1 - i] }
+        assert_write_under(.W512(a3), .Little, 63, sentinel, "U512 le #${trial}")
+        let l3 = t.pick(69)
+        if l3 <= 64 {
+            let p_be: [u8; 64] = [0; 64]
+            let p_le: [u8; 64] = [0; 64]
+            for i in 0..l3 {
+                p_be[64 - l3 + i] = raw[i]
+                p_le[i] = raw[i]
+            }
+            assert uint.U512.from_be_slice(raw[0..l3])? == uint.U512.from_be_bytes(p_be)
+            assert uint.U512.from_le_slice(raw[0..l3])? == uint.U512.from_le_bytes(p_le)
+        } else {
+            assert (try uint.U512.from_be_slice(raw[0..l3])) is .Err(_)
+            assert (try uint.U512.from_le_slice(raw[0..l3])) is .Err(_)
+        }
+        if l3 != 64 {
+            let want_at = if l3 < 64 { l3 } else { 64 }
+            assert_exact_slice_malformed(raw[0..l3], .W512, .Little, want_at, "U512 exact #${trial}")
+        }
+    }
+}
+
+test "seeded text and radix codecs match BigInt with exact buffers and error precedence" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let mod128 = two_pow_big(128)
+    let mod256 = two_pow_big(256)
+    let mod512 = two_pow_big(512)
+
+    for trial in 0..24 {
+        let radix = t.uint_span(2, 36).to_u32()
+        let zeros = std.text.repeat("0", t.pick(12))
+        let sentinel = t.uint_span(1, 255).to_u8()
+
+        let a1 = pick_u128(mut t)
+        let ba1 = limbs_to_big(a1.limbs)
+        let d1 = ba1.to_str()
+        let h1 = ba1.to_str_radix(16)
+        let h1u = std.text.ascii_upper_str(h1)
+        assert std.text.show(a1) == d1
+        assert_format_exact_and_under(.W128(a1), .Dec, d1, sentinel, "U128 dec #${trial}")?
+        assert_format_exact_and_under(.W128(a1), .HexLower, h1, sentinel, "U128 hex lo #${trial}")?
+        assert_format_exact_and_under(.W128(a1), .HexUpper, h1u, sentinel, "U128 hex up #${trial}")?
+        let r1 = "${zeros}${ba1.to_str_radix(radix)}"
+        assert uint.U128.parse_radix(r1, radix)? == a1
+        assert uint.U128.parse_radix(std.text.ascii_upper_str(r1), radix)? == a1
+        assert uint.U128.parse("0x${zeros}${h1}")? == a1
+        assert uint.U128.parse("0X${zeros}${h1u}")? == a1
+        assert uint.U128.parse("0b${ba1.to_str_radix(2)}")? == a1
+        assert uint.U128.parse("0O${ba1.to_str_radix(8)}")? == a1
+        let ov1 = ba1.add(mod128).to_str_radix(radix)
+        assert_parse_error(ov1, .W128, .Radix(radix), .Overflow, "U128 ov r=${radix}")
+        assert_parse_error("${ov1}!", .W128, .Radix(radix), .Malformed(ov1.len()), "U128 ov+! r=${radix}")
+
+        let a2 = pick_u256(mut t)
+        let ba2 = limbs_to_big(a2.limbs)
+        let d2 = ba2.to_str()
+        let h2 = ba2.to_str_radix(16)
+        assert std.text.show(a2) == d2
+        assert_format_exact_and_under(.W256(a2), .Dec, d2, sentinel, "U256 dec #${trial}")?
+        assert_format_exact_and_under(.W256(a2), .HexLower, h2, sentinel, "U256 hex lo #${trial}")?
+        assert uint.U256.parse_radix("${zeros}${ba2.to_str_radix(radix)}", radix)? == a2
+        assert uint.U256.parse("0B${ba2.to_str_radix(2)}")? == a2
+        assert uint.U256.parse("0o${ba2.to_str_radix(8)}")? == a2
+        let ov2 = ba2.add(mod256).to_str_radix(radix)
+        assert_parse_error(ov2, .W256, .Radix(radix), .Overflow, "U256 ov r=${radix}")
+        assert_parse_error("${ov2}!", .W256, .Radix(radix), .Malformed(ov2.len()), "U256 ov+! r=${radix}")
+
+        let a3 = pick_u512(mut t)
+        let ba3 = limbs_to_big(a3.limbs)
+        let d3 = ba3.to_str()
+        let h3u = std.text.ascii_upper_str(ba3.to_str_radix(16))
+        assert std.text.show(a3) == d3
+        assert_format_exact_and_under(.W512(a3), .Dec, d3, sentinel, "U512 dec #${trial}")?
+        assert_format_exact_and_under(.W512(a3), .HexUpper, h3u, sentinel, "U512 hex up #${trial}")?
+        assert uint.U512.parse_radix("${zeros}${ba3.to_str_radix(radix)}", radix)? == a3
+        let ov3 = ba3.add(mod512).to_str_radix(radix)
+        assert_parse_error(ov3, .W512, .Radix(radix), .Overflow, "U512 ov r=${radix}")
+        assert_parse_error("${ov3}!", .W512, .Radix(radix), .Malformed(ov3.len()), "U512 ov+! r=${radix}")
+    }
+}
