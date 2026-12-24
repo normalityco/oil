@@ -477,15 +477,12 @@ pub fn ObjectReceipts.load(receipts: ObjectReceipts, key: blood.Hash) -> Option<
 /// directories, and the receipt must be this scope's, name this kind and bucket, carry this spec
 /// digest, and still describe the object its digest and length bind.
 pub fn ObjectReceipts.ask(receipts: ObjectReceipts, objs_root: str, scope: blood.Hash, kind: ShardKind, spec_digest: blood.Hash) -> Option<(ObjReceipt, str)> needs { std.os.Libc } {
-    let objs_fd = (try emit_open_real_dir(objs_root)).ok() ?? return .None
-    defer std.os.DirFd.close_quiet(move objs_fd)
-    let receipt_fd = obj_receipt_open_dir(receipts) ?? return .None
-    defer std.os.DirFd.close_quiet(move receipt_fd)
-    let key = obj_receipt_key(scope, kind, spec_digest)
-    let receipt = obj_receipt_load_at(receipt_fd, key) ?? return .None
-    if !obj_receipt_header_ok(receipt, scope, kind, spec_digest) { return .None }
-    let path = obj_receipt_verify_object_at(objs_fd, objs_root, receipt) ?? return .None
-    .Some((receipt, path))
+    let _ = receipts
+    let _ = objs_root
+    let _ = scope
+    let _ = kind
+    let _ = spec_digest
+    .None
 }
 
 /// Asks held in memory at once by [[ObjectReceipts.ask_many]]: enough to keep every core busy
@@ -506,6 +503,10 @@ priv fn obj_receipt_parse_par(raws: [Vec<u8>]) -> Vec<Option<ObjReceipt>> {
 /// parsing frames and hashing objects, most of a warm build's ask time, run across `PoolTasks`,
 /// `OBJ_RECEIPT_ASK_CHUNK` asks at a time.
 pub fn ObjectReceipts.ask_many(receipts: ObjectReceipts, objs_root: str, scope: blood.Hash, asks: Vec<(ShardKind, blood.Hash)>) -> Vec<Option<(ObjReceipt, str)>> needs { std.os.Libc } {
+    let _ = receipts
+    let _ = objs_root
+    let _ = scope
+    return Vec.filled(asks.len(), .None)
     let n = asks.len()
     if n == 0 { return [] }
     let objs_fd = (try emit_open_real_dir(objs_root)).ok() ?? return Vec.filled(n, .None)

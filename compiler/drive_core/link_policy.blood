@@ -358,12 +358,12 @@ pub fn oil_grade_name(g: OilGrade) -> str {
     }
 }
 
-/// Volatile LCG churn rounds emitted before each basic-block terminator for `g`.
+/// Volatile LCG churn rounds passed to `@__oil_visc_churn` before each basic-block terminator.
 pub fn oil_grade_rounds(g: OilGrade) -> u64 {
     match g {
-        .W5 => 0u64
-        .W10_30 => 10u64
-        .W90 => 55u64
+        .W5 => 2u64
+        .W10_30 => 14u64
+        .W90 => 64u64
     }
 }
 
