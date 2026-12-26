@@ -11,8 +11,8 @@ on:
       - .github/workflows/bsqlite-trust.yml
       - compiler/own/**
       - compiler/cfg/**
-  schedule:
-    - cron: '23 10 * * *'
+  # schedule:
+  #   - cron: '23 10 * * *'
   workflow_dispatch:
     inputs:
       profile:

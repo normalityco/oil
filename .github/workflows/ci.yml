@@ -41,8 +41,8 @@ on:
   merge_group:
   push:
     branches: [dev]
-  schedule:
-    - cron: '17 9 * * *'
+  # schedule:
+  #   - cron: '17 9 * * *'
   workflow_dispatch:
 
 permissions:

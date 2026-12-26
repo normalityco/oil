@@ -26,8 +26,8 @@ on:
       - "compiler/link/**"
       - "workspace.blood"
       - "package.blood"
-  schedule:
-    - cron: "0 7 * * *"
+  # schedule:
+  #   - cron: "0 7 * * *"
   workflow_dispatch:
     inputs:
       cold_bootstrap:
